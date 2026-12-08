@@ -478,7 +478,7 @@
       {/snippet}
     </Panel>
 
-    <!-- doc-1 §10.3's D1 and D2: last in the settings, which the header always reaches, and drawn
+    <!-- doc-1 §10.3's D1 and D2: last in the settings, which the settings button always reaches, and drawn
          whether or not the settings could be read. -->
     <Panel heading="ライセンス">
       {#snippet children()}

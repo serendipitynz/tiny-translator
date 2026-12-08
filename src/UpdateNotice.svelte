@@ -6,9 +6,9 @@
   import Progress from "./lib/ui/Progress.svelte";
   import { dismissUpdate, installUpdate, type UpdateState, updateWords } from "./lib/update";
 
-  // doc-1 §14: where a newer version is offered, followed through its download to the restart. The
-  // same state is drawn on the main screen and in the settings, so 今すぐ確認 and the check at launch
-  // end in the same place.
+  // doc-1 §14: where a newer version is offered, followed through its download to the restart. Drawn
+  // in the settings only, which the main screen's settings button marks (TASK-42), so 今すぐ確認 and
+  // the check at launch end in the same place.
   interface Props {
     state: UpdateState;
   }

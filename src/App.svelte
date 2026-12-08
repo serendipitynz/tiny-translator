@@ -13,9 +13,9 @@
   import { allowsContextMenu } from "./lib/contextmenu";
   import { formatOptions } from "./lib/formats";
   import { type HistoryEntry, restore } from "./lib/history";
+  import { settingsIndicator } from "./lib/indicator";
   import HistoryModal from "./HistoryModal.svelte";
   import { listModels, loadSettings, priorities, type Settings } from "./lib/settings";
-  import ModelFetchModal from "./ModelFetchModal.svelte";
   import SettingsModal from "./SettingsModal.svelte";
   import { isCopyTranslationShortcut, isTranslateShortcut } from "./lib/shortcuts";
   import {
@@ -29,13 +29,11 @@
   import { announce } from "./lib/ui/announce";
   import Button from "./lib/ui/Button.svelte";
   import IconButton from "./lib/ui/IconButton.svelte";
-  import Notice from "./lib/ui/Notice.svelte";
   import Panel from "./lib/ui/Panel.svelte";
   import Select from "./lib/ui/Select.svelte";
   import TextArea from "./lib/ui/TextArea.svelte";
   import Toast from "./lib/ui/Toast.svelte";
-  import { checkForUpdate, type UpdateState, watchUpdate } from "./lib/update";
-  import UpdateNotice from "./UpdateNotice.svelte";
+  import { checkForUpdate, type UpdateState, updateWords, watchUpdate } from "./lib/update";
 
   let source = $state("");
   let target = $state("");
@@ -138,9 +136,10 @@
       if (id !== current) {
         return;
       }
-      if (missingModelsIn !== null) {
-        // The notice already says why and what to do; the engine's own "no GGUF" would repeat it.
-        announce("翻訳に使うモデルがありません");
+      if (modelMissing) {
+        // Says where to fetch one, which the engine's own "no GGUF" would not.
+        failure = "翻訳に使うモデルがありません。設定からモデルを入手してください";
+        announce(failure);
         return;
       }
       // Detected again from the text being translated, not taken from the labels, whose detection
@@ -224,6 +223,17 @@
 
   let update = $state<UpdateState>({ phase: "none" });
   $effect(() => watchUpdate((state) => (update = state)));
+
+  // Told when the offer appears and when it fails, as the notice on the main screen told them before
+  // it moved into the settings (TASK-42): the mark on the settings button is not read until reached.
+  let toldUpdate: string | null = null;
+  $effect(() => {
+    const words = update.phase === "available" || update.phase === "failed" ? updateWords(update) : null;
+    if (words !== null && words !== toldUpdate) {
+      announce(`${words} 設定から操作できます。`);
+    }
+    toldUpdate = words;
+  });
 
   onMount(() => {
     void translateClipboard();
@@ -331,18 +341,19 @@
   let settingsOpen = $state(false);
 
   /**
-   * The models directory while it holds no GGUF, so the screen offers to fetch one (doc-1 §10.4);
-   * null once it has one, or when it could not be read (translating then says why).
+   * Whether the models directory holds no GGUF, so the settings button is marked (doc-1 §10.4);
+   * false once it has one, or when it could not be read (translating then says why).
    */
-  let missingModelsIn = $state<string | null>(null);
-  let fetchOpen = $state(false);
+  let modelMissing = $state(false);
+
+  let indicator = $derived(settingsIndicator(modelMissing, update));
 
   async function checkModels() {
     try {
       const listed = await listModels();
-      missingModelsIn = listed.models.length === 0 ? listed.dir : null;
+      modelMissing = listed.models.length === 0;
     } catch {
-      missingModelsIn = null;
+      modelMissing = false;
     }
   }
 
@@ -351,87 +362,72 @@
 
 <svelte:window onkeydown={onKeydown} oncontextmenu={onContextmenu} />
 
-<div class="screen">
-  <header class="app-header">
-    <h1>tiny-translator</h1>
-    <div class="tools">
-      <IconButton icon="history" label="翻訳履歴" onpress={() => (historyOpen = true)} />
-      <IconButton icon="settings" label="設定" onpress={() => (settingsOpen = true)} />
-    </div>
-  </header>
+<!-- Out of sight: the window's title bar already shows the name, but the page keeps a top-level
+     heading above the panes' own. -->
+<h1 class="visually-hidden">tiny-translator</h1>
 
-  <main class:noticed={missingModelsIn !== null || update.phase !== "none"}>
-    {#if missingModelsIn !== null || update.phase !== "none"}
-      <div class="notices">
-        <UpdateNotice state={update} />
-        {#if missingModelsIn !== null}
-          <div class="missing-model-notice">
-            <Notice
-              level="degraded"
-              words={`翻訳に使うモデルがありません。モデルを入手するか、GGUF を ${missingModelsIn} に置いてください。`}
+<main>
+  <div class="panes">
+    <Panel heading="原文">
+      {#snippet lead()}
+        <Select label="翻訳元" labelHidden options={SOURCE_OPTIONS} bind:value={sourceLanguage} />
+      {/snippet}
+      {#snippet actions()}
+        <IconButton icon="clipboard-paste" label="原文に貼り付け" onpress={paste} />
+        <IconButton icon="copy" label="原文をコピー" disabledReason={copyBlocker(source, "原文")} onpress={copySource} />
+        <IconButton icon="x" label="原文をクリア" disabledReason={clearBlocker(source)} onpress={clearSource} />
+      {/snippet}
+      {#snippet children(headingId)}
+        <div class="source-field">
+          <TextArea bind:value={source} labelledby={headingId} placeholder="翻訳する文を入力" />
+          {#if launchUnread && source === ""}
+            <p class="launch-hint">
+              起動時にクリップボードを翻訳するには、システム設定の「プライバシーとセキュリティ」にある「ほかのアプリからのペースト」で
+              tiny-translator を許可してください。一覧に無いときは、先に貼り付けボタンを一度押して確認に答えると並びます。⌘V
+              でも貼り付けられます。
+            </p>
+          {/if}
+          <div class="source-reading">
+            <Select
+              label="形式"
+              options={formatOptions(source.trim() === "" ? null : formatDetection)}
+              bind:value={sourceFormat}
             />
-            <Button label="モデルを入手" variant="primary" onpress={() => (fetchOpen = true)} />
+            {#if sourceLanguage === AUTO && source.trim() !== "" && detection !== null}
+              <p class="detection">{detectionLabel(detection.language)}</p>
+            {/if}
           </div>
-        {/if}
-      </div>
-    {/if}
-    <div class="directions">
-      <div class="source-direction">
-        <Select label="翻訳元" options={SOURCE_OPTIONS} bind:value={sourceLanguage} />
+        </div>
+      {/snippet}
+    </Panel>
+    <Panel heading="訳文">
+      {#snippet lead()}
+        <Select label="翻訳先" labelHidden options={TARGET_OPTIONS} bind:value={targetLanguage} />
+      {/snippet}
+      {#snippet actions()}
+        <IconButton icon="copy" label="訳文をコピー" disabledReason={copyBlocker(target, "訳文")} onpress={copyTarget} />
         <IconButton
           icon="arrow-left-right"
           label="翻訳元と翻訳先を入れ替える"
           disabledReason={swapBlocker(translating)}
           onpress={swap}
         />
-      </div>
-      <Select label="翻訳先" options={TARGET_OPTIONS} bind:value={targetLanguage} />
-    </div>
+      {/snippet}
+      {#snippet children(headingId)}
+        <TextArea bind:value={target} labelledby={headingId} placeholder="訳文はここに出ます" readonly />
+      {/snippet}
+    </Panel>
+  </div>
 
-    <div class="panes">
-      <Panel heading="原文">
-        {#snippet actions()}
-          <IconButton icon="clipboard-paste" label="原文に貼り付け" onpress={paste} />
-          <IconButton icon="copy" label="原文をコピー" disabledReason={copyBlocker(source, "原文")} onpress={copySource} />
-          <IconButton icon="x" label="原文をクリア" disabledReason={clearBlocker(source)} onpress={clearSource} />
-        {/snippet}
-        {#snippet children(headingId)}
-          <div class="source-field">
-            <TextArea bind:value={source} labelledby={headingId} placeholder="翻訳する文を入力" />
-            {#if launchUnread && source === ""}
-              <p class="launch-hint">
-                起動時にクリップボードを翻訳するには、システム設定の「プライバシーとセキュリティ」にある「ほかのアプリからのペースト」で
-                tiny-translator を許可してください。一覧に無いときは、先に貼り付けボタンを一度押して確認に答えると並びます。⌘V
-                でも貼り付けられます。
-              </p>
-            {/if}
-            <div class="source-reading">
-              <Select
-                label="形式"
-                options={formatOptions(source.trim() === "" ? null : formatDetection)}
-                bind:value={sourceFormat}
-              />
-              {#if sourceLanguage === AUTO && source.trim() !== "" && detection !== null}
-                <p class="detection">{detectionLabel(detection.language)}</p>
-              {/if}
-            </div>
-          </div>
-        {/snippet}
-      </Panel>
-      <Panel heading="訳文">
-        {#snippet actions()}
-          <IconButton icon="copy" label="訳文をコピー" disabledReason={copyBlocker(target, "訳文")} onpress={copyTarget} />
-        {/snippet}
-        {#snippet children(headingId)}
-          <TextArea bind:value={target} labelledby={headingId} placeholder="訳文はここに出ます" readonly />
-        {/snippet}
-      </Panel>
+  <div class="actions">
+    <div class="tools">
+      <IconButton icon="history" label="翻訳履歴" onpress={() => (historyOpen = true)} />
+      <IconButton icon="settings" label="設定" {indicator} onpress={() => (settingsOpen = true)} />
     </div>
-
-    <div class="actions">
-      {#if failure !== null}
-        <p class="failure">{failure}</p>
-      {/if}
+    {#if failure !== null}
+      <p class="failure">{failure}</p>
+    {/if}
+    <div class="run">
       <Button label="停止" disabledReason={stopBlocker(translating)} onpress={stop} />
       <Button
         label="翻訳"
@@ -442,8 +438,8 @@
         onpress={translate}
       />
     </div>
-  </main>
-</div>
+  </div>
+</main>
 
 {#if historyOpen}
   <HistoryModal onpick={pickFromHistory} onclose={() => (historyOpen = false)} notify={(words) => toast.show(words)} />
@@ -461,49 +457,9 @@
   />
 {/if}
 
-{#if fetchOpen}
-  <ModelFetchModal
-    onfetched={() => {
-      fetchOpen = false;
-      void checkModels();
-    }}
-    onclose={() => (fetchOpen = false)}
-    notify={(words) => toast.show(words)}
-  />
-{/if}
-
 <Toast bind:this={toast} />
 
 <style lang="scss">
-  .screen {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    block-size: 100vh;
-  }
-
-  .app-header {
-    display: flex;
-    align-items: center;
-    gap: var(--snz-space-sm);
-    padding: var(--snz-space-xs) var(--snz-space-sm) var(--snz-space-xs) var(--snz-space-md);
-    background: var(--snz-surface);
-    border-block-end: var(--snz-border-line) solid var(--snz-line-divider);
-  }
-
-  h1 {
-    flex: 1;
-    margin: 0;
-    font-size: var(--snz-font-size-title);
-    font-weight: var(--snz-font-weight-bold);
-    line-height: var(--snz-font-line-height-heading);
-    color: var(--snz-fg-strong);
-  }
-
-  .tools {
-    display: flex;
-    gap: var(--snz-space-xs);
-  }
-
   main {
     // The pane layout follows the room main has, not the window, so the rule stays right if a side
     // area (the history list, say) ever shares the window.
@@ -511,56 +467,19 @@
     display: grid;
     // The panes may not shrink below their own minimum; when the window is shorter than that, main
     // scrolls instead of the panes overlapping the translate button.
-    grid-template-rows: auto minmax(min-content, 1fr) auto;
+    grid-template-rows: minmax(min-content, 1fr) auto;
     gap: var(--snz-space-md);
-    min-block-size: 0;
+    block-size: 100vh;
+    box-sizing: border-box;
     padding: var(--snz-space-md);
     overflow-y: auto;
   }
 
-  // Laid out on the panes' own columns, so each selector stands over the pane it names; the swap
-  // closes the source column, on the boundary between the two.
-  .directions,
   .panes {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--snz-space-md);
-  }
-
-  .directions {
-    align-items: center;
-  }
-
-  .panes {
     min-block-size: 0;
-  }
-
-  main.noticed {
-    grid-template-rows: auto auto minmax(min-content, 1fr) auto;
-  }
-
-  .notices {
-    display: grid;
-    gap: var(--snz-space-sm);
-  }
-
-  .missing-model-notice {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--snz-space-sm);
-
-    > :global(.notice) {
-      flex: 1 1 20rem;
-    }
-  }
-
-  .source-direction {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--snz-space-sm);
-    min-inline-size: 0;
   }
 
   // doc-1 §8.1: how the source is read — its format and language — sits under it, inside the pane.
@@ -590,17 +509,35 @@
     color: var(--snz-fg-muted);
   }
 
+  // doc-1 §8.1: the tools that open another screen at the start, the translation's own at the end,
+  // and between them why the last translation, paste or copy could not be made.
   .actions {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "tools failure run";
     align-items: center;
-    justify-content: flex-end;
     gap: var(--snz-space-sm);
   }
 
-  // Told in words, not colour alone (snz-design doc-8 §5.8); the buttons keep their place at the end.
+  .tools,
+  .run {
+    display: flex;
+    align-items: center;
+    gap: var(--snz-space-sm);
+  }
+
+  .tools {
+    grid-area: tools;
+    gap: var(--snz-space-xs);
+  }
+
+  .run {
+    grid-area: run;
+  }
+
+  // Told in words, not colour alone (snz-design doc-8 §5.8); the buttons keep their places at the ends.
   .failure {
-    flex: 1;
-    min-inline-size: 0;
+    grid-area: failure;
     margin: 0;
     color: var(--snz-danger);
     overflow-wrap: anywhere;
@@ -612,6 +549,14 @@
       grid-template-columns: minmax(0, 1fr);
       // Stacked, each pane keeps room for its heading and a couple of lines (TextArea has no floor).
       grid-template-rows: repeat(2, minmax(8rem, 1fr));
+    }
+
+    // Too little room between the buttons for a sentence: the failure takes a line of its own,
+    // right above them (2026-12-08 owner decision).
+    .actions {
+      grid-template-areas:
+        "failure failure failure"
+        "tools . run";
     }
   }
 </style>
