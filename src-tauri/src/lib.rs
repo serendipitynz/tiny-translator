@@ -1,3 +1,4 @@
+mod background;
 mod clipboard;
 mod document;
 mod download;
@@ -37,6 +38,9 @@ use tauri_plugin_window_state::StateFlags;
 use translate::Translator;
 use update::{Phase, Updates};
 
+/// The label tauri.conf.json gives the one window.
+const MAIN_WINDOW: &str = "main";
+
 /// Carries every change of the translation engine's state to the screen, as [`status_payload`].
 const ENGINE_STATE_EVENT: &str = "engine-state";
 
@@ -71,6 +75,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_window_event(background::on_window_event)
         .setup(|app| {
             #[cfg(target_os = "windows")]
             disable_browser_keys(app);
@@ -85,6 +90,10 @@ pub fn run() {
             app.manage(open_history(&data_dir));
             app.manage(Downloads::default());
             app.manage(Updates::new(&data_dir));
+            background::show_tray(
+                app.handle(),
+                app.state::<Arc<SettingsStore>>().get().run_in_background,
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -136,7 +145,7 @@ fn disable_browser_keys(app: &tauri::App) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
     use windows_core::Interface;
 
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
     };
     let result = window.with_webview(|webview| {
@@ -160,7 +169,12 @@ fn disable_browser_keys(app: &tauri::App) {
 }
 
 fn launched_again(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        // Hidden while the app ran in the background, which released the engine: started before
+        // the window is back, as at launch (doc-1 §5).
+        if !window.is_visible().unwrap_or(true) {
+            app.state::<Engine>().start();
+        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -455,11 +469,17 @@ fn settings_get(store: State<'_, Arc<SettingsStore>>) -> Value {
 /// when they cannot be saved (snz-design doc-7 §5.3); the error says why they were not.
 #[tauri::command]
 fn settings_save(
+    app: AppHandle,
     store: State<'_, Arc<SettingsStore>>,
     engine: State<'_, Engine>,
     settings: Value,
 ) -> Result<(), String> {
-    apply_settings(&store, &engine, settings::from_value(&settings)?)
+    let settings = settings::from_value(&settings)?;
+    let run_in_background = settings.run_in_background;
+    let applied = apply_settings(&store, &engine, settings);
+    // Whether or not they were saved, the settings are in effect.
+    background::show_tray(&app, run_in_background);
+    applied
 }
 
 /// [`settings_save`] once the screen's value is read.

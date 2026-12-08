@@ -75,6 +75,7 @@
   let launchClipboard = $state(true);
   let keysText = $state("");
   let updateCheck = $state(true);
+  let runInBackground = $state(false);
 
   let models = $state<Models | null>(null);
   let modelsFailure = $state<string | null>(null);
@@ -132,6 +133,7 @@
       launchClipboard = settings.launchClipboard;
       keysText = keysToText(settings.untranslatedKeys);
       updateCheck = settings.updateCheck;
+      runInBackground = settings.runInBackground;
     } catch (error) {
       loadFailure = `設定を読み込めませんでした: ${error}`;
       return;
@@ -238,6 +240,7 @@
           launchClipboard,
           untranslatedKeys: keysFromText(keysText),
           updateCheck,
+          runInBackground,
         },
   );
   let appearance = $derived<Appearance>({ family, mode });
@@ -403,13 +406,18 @@
         {/snippet}
       </Panel>
 
-      <Panel heading="起動時">
+      <Panel heading="起動と終了">
         {#snippet children()}
           <div class="fields">
             <Checkbox
               label="起動時にクリップボードを翻訳する"
               description="起動したときと、起動中のアプリをもう一度開いたときに、クリップボードの文字列を原文に入れて翻訳します。"
               bind:checked={launchClipboard}
+            />
+            <Checkbox
+              label="ウィンドウを閉じても常駐する"
+              description="ウィンドウを閉じてもアプリを終了せず、翻訳エンジンだけを終了してメモリを返します。macOS では Dock のアイコンから、Windows では通知領域のアイコンから開き直せます。アプリを終了するには、macOS では Cmd+Q か Dock のメニューの「終了」を、Windows では通知領域のアイコンのメニューの「終了」を使います。"
+              bind:checked={runInBackground}
             />
           </div>
         {/snippet}

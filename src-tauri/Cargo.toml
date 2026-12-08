@@ -41,6 +41,9 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # Tauri offers no way to turn off WebView2's browser keys (TASK-27), so the app reaches the WebView2
 # settings itself. Both are the versions wry already pulls in.
 [target.'cfg(target_os = "windows")'.dependencies]
+# The notification area icon, Windows' only way back to a hidden window (doc-1 §5). Not on macOS,
+# where the Dock serves.
+tauri = { version = "2", features = ["tray-icon"] }
 webview2-com = "0.39"
 windows-core = "0.62"
 
