@@ -75,6 +75,8 @@ pub struct Status {
 pub enum AcquireError {
     /// The engine could not be started or did not finish loading; the text is [`Status::error`].
     Failed(String),
+    /// [`Engine::release`] stopped the engine this acquisition was waiting on.
+    Released,
     ShuttingDown,
 }
 
@@ -82,6 +84,7 @@ impl fmt::Display for AcquireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             AcquireError::Failed(reason) => write!(f, "{reason}"),
+            AcquireError::Released => write!(f, "the engine was released"),
             AcquireError::ShuttingDown => write!(f, "the app is shutting down"),
         }
     }
@@ -133,6 +136,10 @@ impl Drop for Lease {
         let mut inner = self.shared.lock();
         inner.leases -= 1;
         if inner.leases == 0 && inner.state == EngineState::Ready {
+            if inner.release_pending {
+                self.shared.stop(&mut inner, None);
+                return;
+            }
             if inner.reload_pending {
                 self.shared.restart(&mut inner);
                 return;
@@ -168,6 +175,12 @@ struct Inner {
     /// Set by [`Engine::reload`] while a translation holds a lease: the engine starts again with
     /// the newly chosen model once the last lease is dropped.
     reload_pending: bool,
+    /// Set by [`Engine::release`] while a translation holds a lease: the engine stops once the last
+    /// lease is dropped.
+    release_pending: bool,
+    /// Bumped by every [`Engine::release`], so an [`Engine::acquire`] that was waiting then can
+    /// tell that the engine was stopped on purpose and must not be started again for it.
+    release_id: u64,
     shutting_down: bool,
     /// Whether the supervisor thread is still looping; it ends once it sees `shutting_down`, and
     /// [`Engine::resume`] starts another only when it has.
@@ -196,6 +209,8 @@ impl Engine {
                 idle_since: None,
                 idle_release: Some(DEFAULT_IDLE_RELEASE),
                 reload_pending: false,
+                release_pending: false,
+                release_id: 0,
                 shutting_down: false,
                 supervising: true,
             }),
@@ -217,16 +232,20 @@ impl Engine {
     /// start is reported through [`Status::error`].
     pub fn start(&self) {
         let mut inner = self.shared.lock();
+        // Asked to be up, so a release still waiting on a translation no longer applies.
+        inner.release_pending = false;
         if inner.state == EngineState::Stopped && !inner.shutting_down {
             let _ = self.shared.start(&mut inner);
         }
     }
 
     /// Waits until the engine is 待機中, starting it if it is 停止中, and holds it there until the
-    /// lease is dropped.
+    /// lease is dropped. Fails with [`AcquireError::Released`] when [`Engine::release`] stops the
+    /// engine while this waits.
     pub fn acquire(&self) -> Result<Lease, AcquireError> {
         let mut inner = self.shared.lock();
         let mut started = None;
+        let release_id = inner.release_id;
         loop {
             if inner.shutting_down {
                 return Err(AcquireError::ShuttingDown);
@@ -248,6 +267,11 @@ impl Engine {
                     inner = self.shared.wait(inner);
                 }
                 EngineState::Stopped => {
+                    // Starting again would undo the release that closing the window asked for,
+                    // for a translation that the close stopped too.
+                    if inner.release_id != release_id {
+                        return Err(AcquireError::Released);
+                    }
                     // Our own start ended in 停止中: report it rather than retry forever. A start
                     // somebody else made since then (a newer start_id) is still worth waiting on.
                     if started == Some(inner.start_id) {
@@ -286,6 +310,22 @@ impl Engine {
             EngineState::Stopped => {}
             EngineState::Ready if inner.leases > 0 => inner.reload_pending = true,
             EngineState::Ready | EngineState::Loading => self.shared.restart(&mut inner),
+        }
+    }
+
+    /// Ends the engine now to give its memory back, as 自動解放 does, when the window is closed
+    /// and the app stays in the background (doc-1 §5). An engine that is translating stops when the
+    /// translation ends; [`Engine::start`] before then keeps it up.
+    pub fn release(&self) {
+        let mut inner = self.shared.lock();
+        if inner.shutting_down {
+            return;
+        }
+        inner.release_id += 1;
+        match inner.state {
+            EngineState::Stopped => {}
+            EngineState::Ready if inner.leases > 0 => inner.release_pending = true,
+            EngineState::Ready | EngineState::Loading => self.shared.stop(&mut inner, None),
         }
     }
 
@@ -410,6 +450,7 @@ impl Shared {
     fn stop(&self, inner: &mut Inner, error: Option<String>) {
         self.discard_process(inner);
         inner.idle_since = None;
+        inner.release_pending = false;
         if error.is_some() {
             inner.error = error;
         }
@@ -1333,6 +1374,91 @@ mod tests {
         thread::sleep(Duration::from_millis(200));
         assert_eq!(engine.status().state, EngineState::Stopped);
         assert_eq!(fake.spawns.load(Ordering::SeqCst), 0);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn release_stops_an_idle_engine_at_once() {
+        let fake = Fake::new();
+        let engine = fake.engine(None);
+        engine.set_idle_release(None);
+        engine.start();
+        wait_for(&engine, EngineState::Ready);
+        engine.release();
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        assert_eq!(engine.memory(), None);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn release_stops_a_loading_engine() {
+        let fake = Fake::new();
+        fake.ready.store(false, Ordering::SeqCst);
+        let engine = fake.engine(None);
+        engine.start();
+        engine.release();
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        fake.ready.store(true, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn release_waits_for_the_translation_that_holds_the_engine() {
+        let fake = Fake::new();
+        let engine = fake.engine(None);
+        engine.set_idle_release(None);
+        let lease = engine.acquire().unwrap();
+        engine.release();
+        assert_eq!(engine.status().state, EngineState::Ready);
+        drop(lease);
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn release_ends_an_acquire_waiting_on_the_load_without_starting_again() {
+        let fake = Fake::new();
+        fake.ready.store(false, Ordering::SeqCst);
+        let engine = Arc::new(fake.engine(None));
+        engine.start();
+        let waiting = {
+            let engine = Arc::clone(&engine);
+            thread::spawn(move || engine.acquire().err())
+        };
+        thread::sleep(Duration::from_millis(100));
+        engine.release();
+        assert_eq!(waiting.join().unwrap(), Some(AcquireError::Released));
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        assert_eq!(fake.spawns.load(Ordering::SeqCst), 1);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn an_acquire_after_a_release_starts_the_engine() {
+        let fake = Fake::new();
+        let engine = fake.engine(None);
+        engine.start();
+        engine.release();
+        drop(engine.acquire().unwrap());
+        assert_eq!(fake.spawns.load(Ordering::SeqCst), 2);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn start_keeps_up_an_engine_whose_release_was_waiting() {
+        let fake = Fake::new();
+        let engine = fake.engine(None);
+        engine.set_idle_release(None);
+        let lease = engine.acquire().unwrap();
+        engine.release();
+        engine.start();
+        drop(lease);
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(engine.status().state, EngineState::Ready);
+        assert_eq!(fake.spawns.load(Ordering::SeqCst), 1);
         engine.shutdown();
     }
 

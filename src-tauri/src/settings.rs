@@ -36,6 +36,10 @@ pub struct Settings {
     /// Whether the app asks for a newer version at launch (doc-1 §14). On by default (2026-11-11
     /// owner decision): off, a fix would reach only those who went looking for it.
     pub update_check: bool,
+    /// Whether closing the window leaves the app running in the background, with the window hidden
+    /// and the engine released, rather than ending it (doc-1 §5). Off by default (2026-12-08 owner
+    /// decision): what stays takes memory while nothing is being translated.
+    pub run_in_background: bool,
 }
 
 impl Default for Settings {
@@ -48,6 +52,7 @@ impl Default for Settings {
             launch_clipboard: true,
             untranslated_keys: Vec::new(),
             update_check: true,
+            run_in_background: false,
         }
     }
 }
@@ -171,6 +176,10 @@ fn from_fields(fields: &Map<String, Value>, fallback: &Settings) -> Settings {
             .get("updateCheck")
             .and_then(Value::as_bool)
             .unwrap_or(fallback.update_check),
+        run_in_background: fields
+            .get("runInBackground")
+            .and_then(Value::as_bool)
+            .unwrap_or(fallback.run_in_background),
     }
 }
 
@@ -184,6 +193,7 @@ pub fn to_value(settings: &Settings) -> Value {
         "launchClipboard": settings.launch_clipboard,
         "untranslatedKeys": settings.untranslated_keys,
         "updateCheck": settings.update_check,
+        "runInBackground": settings.run_in_background,
     })
 }
 
@@ -258,6 +268,7 @@ mod tests {
             launch_clipboard: false,
             untranslated_keys: vec!["id".into(), "url".into()],
             update_check: false,
+            run_in_background: true,
         }
     }
 
@@ -336,7 +347,7 @@ mod tests {
         let dir = Dir::new("lenient");
         let text = r#"{"firstLanguage": "en", "secondLanguage": 3, "idleReleaseMinutes": -1,
             "model": 5, "launchClipboard": "no", "untranslatedKeys": ["id", 2],
-            "updateCheck": "off"}"#;
+            "updateCheck": "off", "runInBackground": 1}"#;
         fs::write(dir.file(), text).unwrap();
         let (settings, state) = load(&dir.file(), 1);
         assert_eq!(state, FileState::Read);

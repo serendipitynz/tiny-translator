@@ -21,6 +21,7 @@ const settings: Settings = {
   launchClipboard: true,
   untranslatedKeys: [],
   updateCheck: true,
+  runInBackground: false,
 };
 
 describe("priorities", () => {
@@ -101,6 +102,7 @@ describe("sameSettings", () => {
     expect(sameSettings(settings, { ...settings })).toBe(true);
     expect(sameSettings(settings, { ...settings, model: "a.gguf" })).toBe(false);
     expect(sameSettings(settings, { ...settings, launchClipboard: false })).toBe(false);
+    expect(sameSettings(settings, { ...settings, runInBackground: true })).toBe(false);
     expect(sameSettings(settings, { ...settings, idleReleaseMinutes: 0 })).toBe(false);
     const keyed = { ...settings, untranslatedKeys: ["id", "url"] };
     expect(sameSettings(keyed, { ...settings, untranslatedKeys: ["id", "url"] })).toBe(true);

@@ -1,0 +1,115 @@
+//! 常駐 (doc-1 §5, TASK-40): with the setting on, closing the window hides it and releases the
+//! engine instead of ending the app, so the app can be opened again — from the Dock on macOS, from
+//! the notification area on Windows — without loading the screen again.
+//!
+//! The window is hidden rather than destroyed (2026-12-08 owner decision): opening it again is then
+//! immediate and keeps the source and the translation, at the cost of the WebView's processes
+//! staying.
+
+use std::sync::Arc;
+
+use tauri::{AppHandle, Manager, Window, WindowEvent};
+
+use crate::engine::Engine;
+use crate::translate::Translator;
+use crate::{MAIN_WINDOW, SettingsStore};
+
+#[cfg(target_os = "windows")]
+const TRAY: &str = "background";
+
+/// Hides the main window instead of closing it while 常駐 is on, stopping the translation in
+/// progress and releasing the engine (2026-12-08 owner decision: at once, not after 自動解放までの時間).
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    let WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
+    let app = window.app_handle();
+    if window.label() != MAIN_WINDOW
+        || !app.state::<Arc<SettingsStore>>().get().run_in_background
+        || !can_reopen(app)
+    {
+        return;
+    }
+    api.prevent_close();
+    if let Err(err) = window.hide() {
+        eprintln!("could not hide the window: {err}");
+    }
+    app.state::<Translator>().stop();
+    app.state::<Engine>().release();
+}
+
+/// Whether a hidden window could be brought back, and the app ended, by the user. On Windows only
+/// the notification area icon offers both, so without it closing ends the app as before.
+fn can_reopen(app: &AppHandle) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        app.tray_by_id(TRAY).is_some()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        true
+    }
+}
+
+/// Puts the notification area icon up while 常駐 is on and takes it down while it is off, on
+/// Windows. macOS needs none: the Dock keeps the app's icon while it runs, and reopening from it
+/// arrives as [`tauri::RunEvent::Reopen`].
+pub fn show_tray(app: &AppHandle, shown: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        if !shown {
+            app.remove_tray_by_id(TRAY);
+        } else if app.tray_by_id(TRAY).is_none()
+            && let Err(err) = build_tray(app)
+        {
+            eprintln!("could not put the icon in the notification area: {err}");
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, shown);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    const OPEN: &str = "open";
+    const QUIT: &str = "quit";
+
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, OPEN, "開く", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, QUIT, "終了", true, None::<&str>)?,
+        ],
+    )?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip(&app.package_info().name)
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            OPEN => crate::launched_again(app),
+            QUIT => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                crate::launched_again(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}

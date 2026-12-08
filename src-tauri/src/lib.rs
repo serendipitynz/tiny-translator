@@ -1,3 +1,4 @@
+mod background;
 mod clipboard;
 mod document;
 mod download;
@@ -25,7 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clipboard::LaunchMemory;
-use engine::{Engine, EngineState, Status};
+use engine::{AcquireError, Engine, EngineState, Status};
 use history::History;
 use serde_json::{Value, json};
 use settings::{FileState, Settings};
@@ -36,6 +37,9 @@ use tauri_plugin_updater::UpdaterExt;
 use tauri_plugin_window_state::StateFlags;
 use translate::Translator;
 use update::{Phase, Updates};
+
+/// The label tauri.conf.json gives the one window.
+const MAIN_WINDOW: &str = "main";
 
 /// Carries every change of the translation engine's state to the screen, as [`status_payload`].
 const ENGINE_STATE_EVENT: &str = "engine-state";
@@ -71,6 +75,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_window_event(background::on_window_event)
         .setup(|app| {
             #[cfg(target_os = "windows")]
             disable_browser_keys(app);
@@ -85,6 +90,10 @@ pub fn run() {
             app.manage(open_history(&data_dir));
             app.manage(Downloads::default());
             app.manage(Updates::new(&data_dir));
+            background::show_tray(
+                app.handle(),
+                app.state::<Arc<SettingsStore>>().get().run_in_background,
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -136,7 +145,7 @@ fn disable_browser_keys(app: &tauri::App) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
     use windows_core::Interface;
 
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
     };
     let result = window.with_webview(|webview| {
@@ -160,7 +169,12 @@ fn disable_browser_keys(app: &tauri::App) {
 }
 
 fn launched_again(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        // Hidden while the app ran in the background, which released the engine: started before
+        // the window is back, as at launch (doc-1 §5).
+        if !window.is_visible().unwrap_or(true) {
+            app.state::<Engine>().start();
+        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -224,30 +238,31 @@ async fn translate(
     // The wait for the engine and the stream are blocking, and would otherwise hold one of the
     // async runtime's few threads for the whole translation.
     tauri::async_runtime::spawn_blocking(move || {
-        let result = app
-            .state::<Engine>()
-            .acquire()
-            .map_err(|err| err.to_string());
-        let outcome = result.and_then(|lease| {
-            let mut model = translate::EngineModel {
-                port: lease.port(),
-                api_key: lease.api_key(),
-                cancel: &cancel,
-            };
-            translate_and_record(
-                &mut model,
-                lease.model(),
-                &request,
-                &app.state::<HistoryState>(),
-                |update| {
-                    let message = match update {
-                        document::Update::Append(text) => ("append", text.to_owned()),
-                        document::Update::Replace(text) => ("replace", text.to_owned()),
-                    };
-                    let _ = on_update.send(message);
-                },
-            )
-        });
+        let outcome = match app.state::<Engine>().acquire() {
+            // Only closing the window releases the engine, and it stops the translation too.
+            Err(AcquireError::Released) => Ok(translate::Outcome::Stopped),
+            Err(err) => Err(err.to_string()),
+            Ok(lease) => {
+                let mut model = translate::EngineModel {
+                    port: lease.port(),
+                    api_key: lease.api_key(),
+                    cancel: &cancel,
+                };
+                translate_and_record(
+                    &mut model,
+                    lease.model(),
+                    &request,
+                    &app.state::<HistoryState>(),
+                    |update| {
+                        let message = match update {
+                            document::Update::Append(text) => ("append", text.to_owned()),
+                            document::Update::Replace(text) => ("replace", text.to_owned()),
+                        };
+                        let _ = on_update.send(message);
+                    },
+                )
+            }
+        };
         app.state::<Translator>().end(&cancel);
         outcome.map(translate::Outcome::as_str)
     })
@@ -455,11 +470,17 @@ fn settings_get(store: State<'_, Arc<SettingsStore>>) -> Value {
 /// when they cannot be saved (snz-design doc-7 §5.3); the error says why they were not.
 #[tauri::command]
 fn settings_save(
+    app: AppHandle,
     store: State<'_, Arc<SettingsStore>>,
     engine: State<'_, Engine>,
     settings: Value,
 ) -> Result<(), String> {
-    apply_settings(&store, &engine, settings::from_value(&settings)?)
+    let settings = settings::from_value(&settings)?;
+    let run_in_background = settings.run_in_background;
+    let applied = apply_settings(&store, &engine, settings);
+    // Whether or not they were saved, the settings are in effect.
+    background::show_tray(&app, run_in_background);
+    applied
 }
 
 /// [`settings_save`] once the screen's value is read.

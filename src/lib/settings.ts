@@ -18,6 +18,8 @@ export interface Settings {
   untranslatedKeys: string[];
   /** Whether the app asks for a newer version at launch (doc-1 §14). */
   updateCheck: boolean;
+  /** Whether closing the window leaves the app running in the background (常駐, doc-1 §5). */
+  runInBackground: boolean;
 }
 
 /** How `settings.json` stood when it was read at launch, or after the last save. */
@@ -154,6 +156,7 @@ export function sameSettings(a: Settings, b: Settings): boolean {
     a.model === b.model &&
     a.launchClipboard === b.launchClipboard &&
     a.updateCheck === b.updateCheck &&
+    a.runInBackground === b.runInBackground &&
     a.untranslatedKeys.length === b.untranslatedKeys.length &&
     a.untranslatedKeys.every((key, index) => key === b.untranslatedKeys[index])
   );
