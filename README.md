@@ -105,7 +105,8 @@ doc-1 §13).
 
 1. Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` to the
    same value, and run `cargo update -p tiny-translator` in `src-tauri/` to update `Cargo.lock` to match.
-2. If dependencies changed, regenerate `THIRD-PARTY-LICENSES.txt` (`pnpm test` fails when it is stale).
+2. Regenerate `THIRD-PARTY-LICENSES.txt`. It records a digest of `Cargo.lock`, so the version bump alone
+   makes it stale, and `pnpm test` fails until it is regenerated.
    ```sh
    cargo fetch --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin --target x86_64-pc-windows-msvc
    node scripts/generate-third-party-licenses.mjs

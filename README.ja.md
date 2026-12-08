@@ -92,7 +92,8 @@ GitHub Actions の `.github/workflows/release.yml` が作る (設計は doc-1 §
 
 1. `package.json`・`src-tauri/tauri.conf.json`・`src-tauri/Cargo.toml` の `version` をそろえて上げ、
    `src-tauri/` で `cargo update -p tiny-translator` を実行して `Cargo.lock` も合わせる。
-2. 依存を変えたときは `THIRD-PARTY-LICENSES.txt` を作り直す (`pnpm test` が古いと失敗する)。
+2. `THIRD-PARTY-LICENSES.txt` を作り直す。このファイルは `Cargo.lock` のダイジェストを記録しているので、
+   バージョンを上げただけでも古くなり、作り直すまで `pnpm test` が失敗する。
    ```sh
    cargo fetch --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin --target x86_64-pc-windows-msvc
    node scripts/generate-third-party-licenses.mjs
