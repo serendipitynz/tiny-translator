@@ -1,14 +1,14 @@
 ---
 id: TASK-40
 title: ウィンドウを閉じてもアプリを動かし続ける常駐を作る
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-07T22:51:47Z'
-updated_date: '2026-12-08T08:25:00Z'
+updated_date: '2026-12-08T08:33:03Z'
 labels: []
 dependencies: []
 references:
-  - 'https://github.com/tanakh/plamo-translate-desktop'
+  - https://github.com/tanakh/plamo-translate-desktop
 documentation:
   - backlog/docs/doc-1 - tiny-translator-の設計.md
 type: feature
@@ -57,4 +57,6 @@ ordinal: 40000
 
 - Windows での確認 (2026-12-08、GPU 機: Ryzen 7 5800X・RTX 5060 Ti・48 GB、Windows 11 10.0.26200、pnpm tauri build --no-bundle の exe、2B): 常駐を無効にして閉じるとアプリと llama-server が両方終了 (AC #4)。設定画面で常駐を有効・無効にして保存すると、通知領域のアイコンが置かれ・取り除かれた。有効にして閉じるボタンで閉じると同じプロセスが残ってウィンドウが隠れ llama-server が終了 (AC #1)。常駐中に exe をもう一度起動すると同じプロセスのままウィンドウが前面に出て llama-server が起動 (AC #2)。通知領域のアイコンの左クリックとメニューの「開く」でも開き直せ、読み込み中に閉じても llama-server は終了した。読み込み中にメニューの「終了」でアプリと llama-server が両方終了 (AC #3)。通知領域の操作はオーナーが行い、プロセスとウィンドウの状態を 1 秒ごとに記録して確かめた。
 - 常駐中のメモリ (Windows): アプリとその子孫のプロセスのプライベートワーキングセット (タスクマネージャーの「メモリ」) の合計が約 85〜89 MB (本体 4・WebView2 81〜85)、ワーキングセットの合計が約 377〜381 MB。2B を読み込んだ状態は約 472〜477 MB (うち llama-server 385)。doc-1 §5.1 に書き、§11 の項目を確認済みにした。上の「AC #5 は未チェック」はこれで解消した。
+
+- レビュー (PR #34、Codex) の P2 を 43aad6e で直した: エンジンの読み込み中に始めた翻訳が待っている間に常駐で閉じると、解放で止めたエンジンを、待っていた acquire() が起動し直していた。Engine::release() が release_id を進め、その間に待っていた acquire() は AcquireError::Released で終わり、翻訳は「停止」として扱う。解放の後に始まった acquire() (開き直した後の翻訳) は今までどおりエンジンを起動する。回帰テストを 2 件追加し、cargo test は 259 件 (1 件 ignored) が通った (上のテストの行の 257 件は修正前の数)。
 <!-- SECTION:NOTES:END -->
