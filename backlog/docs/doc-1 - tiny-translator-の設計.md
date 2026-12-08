@@ -2,8 +2,8 @@
 id: doc-1
 title: tiny-translator の設計
 type: specification
-created_date: '2026-11-05 19:39'
-updated_date: '2026-11-11 02:38'
+created_date: '2026-11-05T19:39:00Z'
+updated_date: '2026-12-07T22:52:13Z'
 ---
 # tiny-translator 設計
 
@@ -267,6 +267,30 @@ llama-server は §4.2 の静的ビルド (b12110 の Vulkan 版)。GGUF は mac
 
 **まだ測っていないこと**: 16 GB の機械と M1、再起動直後などページキャッシュに GGUF が無い状態の読み込み時間。
 先行事例の実測では、2B Q4_K_M を Ryzen 9 9950X の CPU で動かしたとき約 19.5 tok/s だった (doc-2)。
+
+#### アプリ全体のメモリ (2026-12-08)
+
+常駐 (TASK-40) と 2 回コピーでの翻訳 (TASK-41) を検討するために、翻訳エンジンだけでなくアプリ全体のメモリを測った。
+測定機は TASK-1 と同じ MacBook Air (M2, メモリ 24 GB) で、macOS 26.7.3。main (commit `9bc6a51`) を `pnpm tauri build --no-bundle` でビルドし、
+`launchClipboard` と `updateCheck` を切り、自動解放までの時間を 1 分にして起動した。10 秒ごとに、アプリのプロセス、その子プロセス (llama-server)、
+起動後に現れた WebKit の XPC プロセス (WKWebView がアプリごとに起動する WebContent・GPU・Networking) の RSS とアクティビティモニタの「メモリ」を取った。
+
+| 状態 | アクティビティモニタの「メモリ」 | RSS |
+|---|---|---|
+| 翻訳エンジンの自動解放の後 (アプリだけ) | 約 77 MB (本体 25・WebContent 31・GPU 15・Networking 6) | 約 150 MB |
+| 2B を読み込んだ状態 | 約 340 MB (うち llama-server 257) | 約 2.05 GB (うち llama-server 1.9 GB) |
+| 0.8B を読み込んだ状態 | 約 240 MB (うち llama-server 163) | 約 0.77〜0.88 GB (うち llama-server 0.6〜0.7 GB) |
+
+比較のため、tanakh/plamo-translate-desktop 0.6.0 (doc-2 §1.1。llama.cpp をプロセス内に持つ) を 0.8B を読み込んだ状態で測ると、
+アクティビティモニタの「メモリ」が約 200 MB、RSS が 0.70〜0.80 GB だった。
+
+読み取れること:
+
+- **同じモデルなら、翻訳エンジンを子プロセスにしてもメモリはほぼ変わらない。** 0.8B で plamo-translate-desktop と同程度である。
+- **常駐したときに残るのは、翻訳エンジンの解放後の約 77 MB である。** その 2/3 は WebView のプロセスが占める。
+  RSS の合計は、プロセス間で共有するページを重ねて数えるので、実際の消費より大きい。
+- 2B の llama-server の RSS は TASK-1 の 2.1 GB とほぼ同じだった。
+- ウィンドウを閉じた状態や WebView を破棄した状態のメモリと、Windows でのアプリ全体のメモリは、まだ測っていない (TASK-40 で測る)。
 
 ## 5. 起動と終了
 
