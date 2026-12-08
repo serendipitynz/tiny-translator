@@ -1,10 +1,10 @@
 ---
 id: TASK-43
 title: macOS の Finder と Windows のタスクバーでアプリアイコンが小さく見えるのを直す
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-08T22:06:01Z'
-updated_date: '2026-12-08T22:12:43Z'
+updated_date: '2026-12-08T23:04:00Z'
 labels: []
 dependencies: []
 references:
@@ -54,7 +54,7 @@ app-icon.png はコミット 94a1b8b で、オーナーの絵柄 (枠いっぱ�
 <!-- AC:BEGIN -->
 - [x] #1 macOS 26 の Finder のリスト表示とアイコン表示で、灰色の台に載らず、snz-studio など他のアプリと同じ大きさで表示される
 - [x] #2 macOS の Dock での表示が今と変わらない (他のアプリと同じ大きさで、灰色の台に載らない)
-- [ ] #3 Windows のタスクバー・デスクトップのショートカット・通知領域で、アイコンが VS Code などの他のアプリと同じくらい枠いっぱいに表示される
+- [x] #3 Windows のタスクバー・デスクトップのショートカット・通知領域で、アイコンが VS Code などの他のアプリと同じくらい枠いっぱいに表示される
 - [x] #4 `src-tauri/icons/` の生成物が、どの元画像からどう作られたかをリポジトリ内から辿れる
 <!-- AC:END -->
 
@@ -88,4 +88,23 @@ app-icon.png はコミット 94a1b8b で、オーナーの絵柄 (枠いっぱ�
 確かめていないこと:
 - Windows の実機でのタスクバー・デスクトップのショートカット・通知領域の見た目 (AC#3)。オーナーの Windows 機で、この PR のビルドを入れて確かめてもらう。
 - 本物の Finder と Dock での見た目。Icon Services の描画で確かめたが、ビルドした .app を /Applications に入れての確認はしていない。macOS はアイコンをキャッシュするので、反映されないときはアプリを入れ直す。
+
+Windows の実機で確かめたこと (2026-12-09、AC#3):
+- このブランチ (b01c1f0) で `pnpm tauri build --bundles nsis` を流し、できたインストーラを Windows 11 の実機に入れた (入っていた v0.1.0 に上書き)。
+- タスクバー: VS Code など隣のアプリと同じ大きさで、枠いっぱいに表示される。修正前 (images/task-43-windows-taskbar.png) のように一回り小さくならない。
+- デスクトップのショートカット: Fork と同じ大きさで、余白なく表示される。
+- 通知領域: 常駐をオンにすると、隠れているインジケーターの中で他のアプリのアイコンと同じ大きさで表示される。
+- 上の「確かめていないこと」のうち、Windows の実機での見た目はこれで確かめた。本物の Finder と Dock での見た目は引き続き確かめていない。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+アプリアイコンの元画像を macOS 用と Windows 用の 2 つに分けた (PR #37)。
+- macOS: app-icon.png の絵柄を 824px・半径 185px の角丸 (snz-studio と同じ形) で切り抜き、macOS 26 の Finder で灰色の台に縮めて載らないようにした。Dock での大きさは変わらない。
+- Windows: app-icon-windows.png (余白なし) から icon.ico・Square*Logo.png・StoreLogo.png を作り、タスクバー・デスクトップ・通知領域で枠いっぱいに表示されるようにした。
+- 生成手順は scripts/generate-icons.sh と README の開発の節にある。
+
+確かめたこと: icns の輪郭が snz-studio と一致、ico の各サイズが枠いっぱい、Icon Services の描画で Finder の台に載らないこと、Windows 11 の実機でタスクバー・デスクトップ・通知領域の見た目。
+残り: 本物の Finder と Dock での見た目は、ビルドした .app を入れて確かめていない。
+<!-- SECTION:FINAL_SUMMARY:END -->
