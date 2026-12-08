@@ -4,6 +4,8 @@ mod document;
 mod double_copy;
 mod download;
 mod engine;
+#[cfg(target_os = "windows")]
+mod foreground;
 mod format;
 mod history;
 mod html;
@@ -192,8 +194,24 @@ fn bring_up(app: &AppHandle) {
         }
         let _ = window.unminimize();
         let _ = window.show();
-        let _ = window.set_focus();
+        focus(&window);
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn focus(window: &tauri::WebviewWindow) {
+    let _ = window.set_focus();
+}
+
+/// Not `set_focus`, which presses Alt in the app in front (foreground.rs).
+#[cfg(target_os = "windows")]
+fn focus(window: &tauri::WebviewWindow) {
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    // A raw pointer cannot cross threads; the address can.
+    let hwnd = hwnd.0 as usize;
+    let _ = window.run_on_main_thread(move || foreground::bring_to_front(hwnd as *mut _));
 }
 
 /// What a double copy asks of the app: the clipboard's text, and the main window in front.
