@@ -29,11 +29,28 @@ export function copyText(text: string): Promise<void> {
 
 /** Calls `onLaunch` whenever the app is launched again while running. Returns the function that stops listening. */
 export function onLaunchedAgain(onLaunch: () => void): () => void {
+  return listenWhileMounted<null>("launched-again", () => onLaunch());
+}
+
+/**
+ * What a double copy brought (`double_copied` in `src-tauri/src/lib.rs`, doc-1 §6.5): text to
+ * translate, or a clipboard left unread because macOS would have asked the user.
+ */
+export type DoubleCopy = { kind: "text"; text: string } | { kind: "not-allowed" };
+
+/** Calls `onCopy` with every double copy. Returns the function that stops listening. */
+export function onDoubleCopy(onCopy: (copy: DoubleCopy) => void): () => void {
+  return listenWhileMounted<["text", string] | ["not-allowed", null]>("double-copy", ([kind, text]) =>
+    onCopy(kind === "text" ? { kind, text } : { kind }),
+  );
+}
+
+function listenWhileMounted<T>(event: string, handle: (payload: T) => void): () => void {
   let stopped = false;
   let unlisten: (() => void) | null = null;
-  listen("launched-again", () => {
+  listen<T>(event, ({ payload }) => {
     if (!stopped) {
-      onLaunch();
+      handle(payload);
     }
   }).then((fn) => {
     if (stopped) {
