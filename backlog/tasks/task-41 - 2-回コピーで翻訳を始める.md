@@ -1,10 +1,10 @@
 ---
 id: TASK-41
 title: 2 回コピーで翻訳を始める
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-07T22:51:59Z'
-updated_date: '2026-12-08T12:51:46Z'
+updated_date: '2026-12-08T12:54:11Z'
 labels: []
 dependencies:
   - TASK-40
