@@ -209,9 +209,9 @@ fn focus(window: &tauri::WebviewWindow) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    // A raw pointer cannot cross threads; the address can.
     let hwnd = hwnd.0 as usize;
-    let _ = window.run_on_main_thread(move || foreground::bring_to_front(hwnd as *mut _));
+    // Queued behind the `show` before it, which a thread other than the main one only queues too.
+    let _ = window.run_on_main_thread(move || foreground::bring_to_front(hwnd));
 }
 
 /// What a double copy asks of the app: the clipboard's text, and the main window in front.
