@@ -133,6 +133,10 @@ impl Drop for Lease {
         let mut inner = self.shared.lock();
         inner.leases -= 1;
         if inner.leases == 0 && inner.state == EngineState::Ready {
+            if inner.release_pending {
+                self.shared.stop(&mut inner, None);
+                return;
+            }
             if inner.reload_pending {
                 self.shared.restart(&mut inner);
                 return;
@@ -168,6 +172,9 @@ struct Inner {
     /// Set by [`Engine::reload`] while a translation holds a lease: the engine starts again with
     /// the newly chosen model once the last lease is dropped.
     reload_pending: bool,
+    /// Set by [`Engine::release`] while a translation holds a lease: the engine stops once the last
+    /// lease is dropped.
+    release_pending: bool,
     shutting_down: bool,
     /// Whether the supervisor thread is still looping; it ends once it sees `shutting_down`, and
     /// [`Engine::resume`] starts another only when it has.
@@ -196,6 +203,7 @@ impl Engine {
                 idle_since: None,
                 idle_release: Some(DEFAULT_IDLE_RELEASE),
                 reload_pending: false,
+                release_pending: false,
                 shutting_down: false,
                 supervising: true,
             }),
@@ -217,6 +225,8 @@ impl Engine {
     /// start is reported through [`Status::error`].
     pub fn start(&self) {
         let mut inner = self.shared.lock();
+        // Asked to be up, so a release still waiting on a translation no longer applies.
+        inner.release_pending = false;
         if inner.state == EngineState::Stopped && !inner.shutting_down {
             let _ = self.shared.start(&mut inner);
         }
@@ -286,6 +296,21 @@ impl Engine {
             EngineState::Stopped => {}
             EngineState::Ready if inner.leases > 0 => inner.reload_pending = true,
             EngineState::Ready | EngineState::Loading => self.shared.restart(&mut inner),
+        }
+    }
+
+    /// Ends the engine now to give its memory back, as 自動解放 does, when the window is closed
+    /// and the app stays in the background (doc-1 §5). An engine that is translating stops when the
+    /// translation ends; [`Engine::start`] before then keeps it up.
+    pub fn release(&self) {
+        let mut inner = self.shared.lock();
+        if inner.shutting_down {
+            return;
+        }
+        match inner.state {
+            EngineState::Stopped => {}
+            EngineState::Ready if inner.leases > 0 => inner.release_pending = true,
+            EngineState::Ready | EngineState::Loading => self.shared.stop(&mut inner, None),
         }
     }
 
@@ -410,6 +435,7 @@ impl Shared {
     fn stop(&self, inner: &mut Inner, error: Option<String>) {
         self.discard_process(inner);
         inner.idle_since = None;
+        inner.release_pending = false;
         if error.is_some() {
             inner.error = error;
         }
@@ -1333,6 +1359,61 @@ mod tests {
         thread::sleep(Duration::from_millis(200));
         assert_eq!(engine.status().state, EngineState::Stopped);
         assert_eq!(fake.spawns.load(Ordering::SeqCst), 0);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn release_stops_an_idle_engine_at_once() {
+        let fake = Fake::new();
+        let engine = fake.engine(None);
+        engine.set_idle_release(None);
+        engine.start();
+        wait_for(&engine, EngineState::Ready);
+        engine.release();
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        assert_eq!(engine.memory(), None);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn release_stops_a_loading_engine() {
+        let fake = Fake::new();
+        fake.ready.store(false, Ordering::SeqCst);
+        let engine = fake.engine(None);
+        engine.start();
+        engine.release();
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        fake.ready.store(true, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn release_waits_for_the_translation_that_holds_the_engine() {
+        let fake = Fake::new();
+        let engine = fake.engine(None);
+        engine.set_idle_release(None);
+        let lease = engine.acquire().unwrap();
+        engine.release();
+        assert_eq!(engine.status().state, EngineState::Ready);
+        drop(lease);
+        assert_eq!(engine.status().state, EngineState::Stopped);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn start_keeps_up_an_engine_whose_release_was_waiting() {
+        let fake = Fake::new();
+        let engine = fake.engine(None);
+        engine.set_idle_release(None);
+        let lease = engine.acquire().unwrap();
+        engine.release();
+        engine.start();
+        drop(lease);
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(engine.status().state, EngineState::Ready);
+        assert_eq!(fake.spawns.load(Ordering::SeqCst), 1);
         engine.shutdown();
     }
 
