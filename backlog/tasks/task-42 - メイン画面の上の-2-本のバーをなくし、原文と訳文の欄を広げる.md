@@ -4,8 +4,12 @@ title: メイン画面の上の 2 本のバーをなくし、原文と訳文の�
 status: To Do
 assignee: []
 created_date: '2026-12-07T23:45:18Z'
+updated_date: '2026-12-08T01:49:28Z'
 labels: []
 dependencies: []
+references:
+  - backlog/docs/images/task-42-current-bar.png
+  - backlog/docs/images/task-42-redesign.png
 documentation:
   - backlog/docs/doc-1 - tiny-translator-の設計.md
 type: enhancement
@@ -17,7 +21,15 @@ ordinal: 42000
 <!-- SECTION:DESCRIPTION:BEGIN -->
 今のメイン画面は、原文・訳文の枠の上に 2 本のバーを持つ。アプリ名と履歴・設定のボタンだけのヘッダーと、翻訳元・翻訳先の選択欄と入れ替えボタンだけの行である。アプリ名はウィンドウのタイトルバーにも出ているので重複し、2 本のバーの分だけ原文と訳文の欄が縦に狭くなっている (2026-12-08 オーナー指摘)。2 本のバーをなくし、その要素を枠の見出しと下の操作の行へ移して、原文と訳文の欄を広げる。
 
-オーナーが示した新しい配置 (re-design_tiny_translator.png):
+今の画面の上部 (2 本のバー):
+
+![今の画面の上部の 2 本のバー](../docs/images/task-42-current-bar.png)
+
+オーナーが示した新しい配置:
+
+![新しい配置の案](../docs/images/task-42-redesign.png)
+
+図にすると次のとおり:
 
 ```
 ┌ 原文 [自動判定 ▾]      [貼り付け][コピー][クリア] ┐ ┌ 訳文 [自動 (優先順位) ▾]      [コピー][入れ替え] ┐
