@@ -1,10 +1,10 @@
 ---
 id: TASK-42
 title: メイン画面の上の 2 本のバーをなくし、原文と訳文の欄を広げる
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-07T23:45:18Z'
-updated_date: '2026-12-08T02:40:28Z'
+updated_date: '2026-12-08T04:07:38Z'
 labels: []
 dependencies: []
 references:
