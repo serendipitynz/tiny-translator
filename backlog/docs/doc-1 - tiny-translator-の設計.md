@@ -3,7 +3,7 @@ id: doc-1
 title: tiny-translator の設計
 type: specification
 created_date: '2026-11-05T19:39:00Z'
-updated_date: '2026-12-08T12:21:00Z'
+updated_date: '2026-12-08T12:32:38Z'
 ---
 # tiny-translator 設計
 
@@ -548,7 +548,9 @@ tanakh/plamo-translate-desktop 0.6.0 の「2 回コピーで翻訳する」に�
 - **Windows では、Tauri の `set_focus` ではなく、前面のアプリのスレッドに入力をつないでウィンドウを前面に出す。** 2 回コピーで前面に出すときは、
   ほかのアプリが前面にあり、Windows は前面のアプリ以外からの `SetForegroundWindow` を拒む。`set_focus` は拒まれると Alt キーを押してから呼び直すが、
   その Alt は前面のアプリに届いてメニューのキー操作の待ち受けに入れ、それでも前面に出ないことがあった (下の Windows での確認)。そこでアプリのメインスレッドの入力を
-  前面のアプリのスレッドの入力へ `AttachThreadInput` で一時的につないでから `SetForegroundWindow` を呼び、すぐに切り離す。それでも前面に出なければ、
+  前面のアプリのスレッドの入力へ `AttachThreadInput` で一時的につないでから `SetForegroundWindow` を呼び、すぐに切り離す。つないでいる間の切り替えは前面のアプリの応答を待つので、
+  Windows が応答なしと判断しているアプリ (`IsHungAppWindow`。約 5 秒メッセージを処理していないもの) にはつながずに呼ぶ。確かめた直後に応答しなくなったアプリには、
+  つないだまま待たされうる (PR #35 のレビューの指摘。応答しないアプリで実機では確かめていない)。それでも前面に出なければ、
   タスクバーのボタンを点滅させる。user32 の関数を宣言して呼び、crate は足していない。2 回目の起動 (§5) と通知領域のアイコン (§5.1) で開き直すときも同じ方法で前面に出す。
   macOS は `set_focus` のままである。
 

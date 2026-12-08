@@ -4,12 +4,12 @@ title: 2 回コピーで翻訳を始める
 status: In Review
 assignee: []
 created_date: '2026-12-07T22:51:59Z'
-updated_date: '2026-12-08T12:22:00Z'
+updated_date: '2026-12-08T12:32:46Z'
 labels: []
 dependencies:
   - TASK-40
 references:
-  - 'https://github.com/tanakh/plamo-translate-desktop'
+  - https://github.com/tanakh/plamo-translate-desktop
 documentation:
   - backlog/docs/doc-1 - tiny-translator-の設計.md
 type: feature
@@ -69,4 +69,6 @@ Windows 実機での確認 (2026-12-09、GPU 機・Windows 11 10.0.26200。結�
 - 直した後は、メモ帳での 2 回コピー 10 回すべてで、2 回目のコピーから約 30 ms で前面に出て訳した。常駐中の 2 回コピーと、exe の 2 回目の起動でも前面に出た。メモ帳がメニューの待ち受けに入ることはなくなった。
 - 1 回だけのコピー、間隔の空いた 2 回、3 回のコピー、画像、アプリ内のコピー (コピーボタン、Ctrl+Shift+C、原文欄の Ctrl+C)、設定の無効化と有効化、CPU 負荷 (監視中 0.078 秒/分) は、直す前のビルドで確かめた。どれも前面に出す方法には関わらない。
 - 確かめていないこと: 手で押した Ctrl+C (どれも SendInput のキー入力で確かめた)。直した後に通知領域のアイコンから開き直したとき。
+
+PR #35 の 2 回目のレビューの [P2] (2026-12-09): AttachThreadInput でつないでいる間の切り替えは前面のアプリの応答を待つので、コピー元が応答しなくなるとメインスレッドも止まる。オーナー判断で、Windows が応答なしと判断しているアプリ (IsHungAppWindow) にはつながないようにした。確かめた直後に応答しなくなる場合は防げない。応答しているアプリでの動きは変わらないが、Windows の実機ではまだ確かめていない。
 <!-- SECTION:NOTES:END -->
