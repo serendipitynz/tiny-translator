@@ -3,12 +3,14 @@
 
   interface Props {
     heading: string;
+    /** Drawn right after the heading's words, such as a selector that says what the panel holds. */
+    lead?: Snippet;
     actions?: Snippet;
     /** Receives the heading's id, so a control in the body can take the heading as its name. */
     children: Snippet<[string]>;
   }
 
-  let { heading, actions, children }: Props = $props();
+  let { heading, lead, actions, children }: Props = $props();
 
   const headingId = $props.id();
 </script>
@@ -16,6 +18,9 @@
 <section class="panel" aria-labelledby={headingId}>
   <header class="head">
     <h2 id={headingId}>{heading}</h2>
+    {#if lead}
+      <div class="lead">{@render lead()}</div>
+    {/if}
     {#if actions}
       <div class="actions">{@render actions()}</div>
     {/if}
@@ -43,16 +48,18 @@
     }
   }
 
+  // Wraps rather than squeezing: when the heading's words, its lead and its buttons do not fit on one
+  // line, the buttons move to the next one, still at the end, instead of overlapping the lead.
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--snz-space-sm);
+    gap: var(--snz-space-xs) var(--snz-space-sm);
     padding: var(--snz-space-xs) var(--snz-space-xs) var(--snz-space-xs) var(--snz-space-md);
     border-block-end: var(--snz-border-line) solid var(--snz-line-divider);
   }
 
   h2 {
-    flex: 1;
     margin: 0;
     font-size: var(--snz-font-size-ground);
     font-weight: var(--snz-font-weight-semibold);
@@ -60,9 +67,15 @@
     color: var(--snz-fg-strong);
   }
 
+  .lead {
+    display: flex;
+    min-inline-size: 0;
+  }
+
   .actions {
     display: flex;
     gap: var(--snz-space-xs);
+    margin-inline-start: auto;
   }
 
   .body {
