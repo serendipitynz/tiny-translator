@@ -4,12 +4,12 @@ title: 2 回コピーで翻訳を始める
 status: In Review
 assignee: []
 created_date: '2026-12-07T22:51:59Z'
-updated_date: '2026-12-08T11:41:41Z'
+updated_date: '2026-12-08T12:22:00Z'
 labels: []
 dependencies:
   - TASK-40
 references:
-  - https://github.com/tanakh/plamo-translate-desktop
+  - 'https://github.com/tanakh/plamo-translate-desktop'
 documentation:
   - backlog/docs/doc-1 - tiny-translator-の設計.md
 type: feature
@@ -28,7 +28,7 @@ ordinal: 41000
 - [x] #2 1 回だけのコピー、間隔の空いた 2 回のコピー、アプリ自身のコピーボタンによる書き込みでは翻訳を始めない
 - [x] #3 前回訳した文と同じ文でも、2 回コピーされれば訳す
 - [x] #4 翻訳エンジンが解放されているときは起動してから訳し、テキスト以外を 2 回コピーしたときは何もしない
-- [ ] #5 2 回とみなす間隔、監視の方式、macOS で accessBehavior ごとに読むかどうかを doc-1 §6 に書き、macOS と Windows の実機で確かめている
+- [x] #5 2 回とみなす間隔、監視の方式、macOS で accessBehavior ごとに読むかどうかを doc-1 §6 に書き、macOS と Windows の実機で確かめている
 - [x] #6 2 回コピーの判定 (間隔の境界、1 回のコピーでクリップボードが複数回変わるアプリ、3 回目のコピー) をテストで確かめている
 <!-- AC:END -->
 
@@ -41,6 +41,8 @@ ordinal: 41000
 4. アプリ自身の書き込み (copy_text) は書き込みと番号の記録を同じロックの中で行い、その番号への変化を数えない。メインウィンドウにフォーカスがある間の変化も数えない
 5. 発火したらテキストを読み (テキスト以外・空白だけなら何もしない)、launched_again と同じくウィンドウを出し、隠れていたらエンジンを起動して、画面へ double-copy イベントで文を渡す。画面は原文を置き換えて翻訳する。LaunchMemory には記録するが、同じ文でも訳す
 6. 設定 (Rust・TS・設定画面) を足し、doc-1 §1・§6 に方式と実測を書く。macOS と Windows の実機で確かめる
+
+7. (2026-12-09 Windows 実機で追加) Windows では Tauri の set_focus をやめ、メインスレッドの入力を前面のアプリのスレッドへ AttachThreadInput で一時的につないで SetForegroundWindow を呼ぶ (src-tauri/src/foreground.rs)。それでも前面に出なければタスクバーのボタンを点滅させる。2 回目の起動と通知領域のアイコンでも同じ方法を使う
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -59,4 +61,12 @@ ordinal: 41000
 - cargo test 270 件 (double_copy の 11 件を含む)、cargo clippy --all-targets、pnpm test 114 件、pnpm run check、pnpm run lint がすべて通った。Windows 向けの cargo check は、ring の C コードに Windows のヘッダーが要るため macOS からは通せなかった。
 - macOS 26.7.3 (MacBook Air M2) で、ビルドした .app を使い、pbcopy と TextEdit での実際の Cmd+C で確かめた (結果は doc-1 §6.5 の macOS での確認と実測)。AC #1〜#4 の macOS 側の根拠。CPU は監視中 0.12 秒/分、停止中 0.02 秒/分。
 - 確かめていないこと: accessBehavior が AlwaysAllow 以外のときの案内 (システムで確認の開発者プレビューを有効にする必要がある)。Windows での動作全般 (AC #5 の残り)。特に Windows では、バックグラウンドのプロセスから set_focus でウィンドウを前面に出せるか (フォアグラウンドのロック) と、1 回のコピーで変更番号が何度変わるかをオーナーの Windows 機で確かめる。
+
+Windows 実機での確認 (2026-12-09、GPU 機・Windows 11 10.0.26200。結果は doc-1 §6.5 の Windows での確認と実測):
+- cargo test 240 件 (double_copy の 11 件を含む)、cargo clippy --all-targets、cargo fmt --check が Windows で通った。pnpm tauri build --no-bundle も通った。
+- 1 回のコピーで変更番号は、メモ帳の Ctrl+C では約 2 ms の間に 8、Set-Clipboard では 5 進んだ。どちらも 60 ms の間にまとまる。
+- 最初の実装 (Tauri の set_focus) では、メモ帳での 2 回コピー 10 回のうち 2 回で、訳したのにウィンドウが前面に出なかった。tao 0.37.2 の set_focus は SetForegroundWindow を拒まれると Alt キーを合成して呼び直す。その Alt でメモ帳がメニューのキー操作の待ち受けに入り、続く Ctrl+C がコピーにならなかった。オーナー判断で TASK-41 の中で直した (計画の 7)。
+- 直した後は、メモ帳での 2 回コピー 10 回すべてで、2 回目のコピーから約 30 ms で前面に出て訳した。常駐中の 2 回コピーと、exe の 2 回目の起動でも前面に出た。メモ帳がメニューの待ち受けに入ることはなくなった。
+- 1 回だけのコピー、間隔の空いた 2 回、3 回のコピー、画像、アプリ内のコピー (コピーボタン、Ctrl+Shift+C、原文欄の Ctrl+C)、設定の無効化と有効化、CPU 負荷 (監視中 0.078 秒/分) は、直す前のビルドで確かめた。どれも前面に出す方法には関わらない。
+- 確かめていないこと: 手で押した Ctrl+C (どれも SendInput のキー入力で確かめた)。直した後に通知領域のアイコンから開き直したとき。
 <!-- SECTION:NOTES:END -->
