@@ -17,6 +17,7 @@ unsafe extern "system" {
     fn SetForegroundWindow(hwnd: Hwnd) -> i32;
     fn BringWindowToTop(hwnd: Hwnd) -> i32;
     fn GetWindowThreadProcessId(hwnd: Hwnd, process_id: *mut u32) -> u32;
+    fn IsHungAppWindow(hwnd: Hwnd) -> i32;
     fn AttachThreadInput(attach: u32, attach_to: u32, on: i32) -> i32;
     fn FlashWindowEx(info: *const FlashInfo) -> i32;
 }
@@ -43,8 +44,10 @@ const FLASHW_TIMERNOFG: u32 = 0xC;
 /// Called on the thread that owns `hwnd`, whose input is the one joined to the foreground thread.
 pub fn bring_to_front(hwnd: Hwnd) {
     // SAFETY: `hwnd` is the main window's handle and the calls only read or change which window is
-    // in front. The input stays joined only around the two calls in between: while joined, a hung
-    // foreground app would hold up this thread's input too.
+    // in front. The input stays joined only around the two calls in between: while joined, the
+    // switch waits on the foreground app, so an app that stopped answering would hold up this
+    // thread too. One that Windows already takes for hung is not joined at all; one that stops
+    // answering between the check and the switch still can.
     unsafe {
         let front = GetForegroundWindow();
         if front == hwnd {
@@ -58,6 +61,7 @@ pub fn bring_to_front(hwnd: Hwnd) {
         let own_thread = GetCurrentThreadId();
         let joined = front_thread != 0
             && front_thread != own_thread
+            && IsHungAppWindow(front) == 0
             && AttachThreadInput(own_thread, front_thread, 1) != 0;
         BringWindowToTop(hwnd);
         SetForegroundWindow(hwnd);
