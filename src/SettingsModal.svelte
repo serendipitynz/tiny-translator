@@ -76,6 +76,7 @@
   let keysText = $state("");
   let updateCheck = $state(true);
   let runInBackground = $state(false);
+  let doubleCopy = $state(false);
 
   let models = $state<Models | null>(null);
   let modelsFailure = $state<string | null>(null);
@@ -134,6 +135,7 @@
       keysText = keysToText(settings.untranslatedKeys);
       updateCheck = settings.updateCheck;
       runInBackground = settings.runInBackground;
+      doubleCopy = settings.doubleCopy;
     } catch (error) {
       loadFailure = `設定を読み込めませんでした: ${error}`;
       return;
@@ -241,6 +243,7 @@
           untranslatedKeys: keysFromText(keysText),
           updateCheck,
           runInBackground,
+          doubleCopy,
         },
   );
   let appearance = $derived<Appearance>({ family, mode });
@@ -413,6 +416,11 @@
               label="起動時にクリップボードを翻訳する"
               description="起動したときと、起動中のアプリをもう一度開いたときに、クリップボードの文字列を原文に入れて翻訳します。"
               bind:checked={launchClipboard}
+            />
+            <Checkbox
+              label="2 回コピーで翻訳する"
+              description="ほかのアプリで文を選んで、macOS では Cmd+C を、Windows では Ctrl+C を素早く 2 回押すと、ウィンドウを前面に出してその文を原文に入れて翻訳します。ウィンドウを閉じた後も使うには、常駐を有効にしてください。"
+              bind:checked={doubleCopy}
             />
             <Checkbox
               label="ウィンドウを閉じても常駐する"

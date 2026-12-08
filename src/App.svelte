@@ -9,7 +9,14 @@
     SOURCE_OPTIONS,
     TARGET_OPTIONS,
   } from "./lib/languages";
-  import { copyText, launchClipboard, onLaunchedAgain, pasteClipboard } from "./lib/clipboard";
+  import {
+    copyText,
+    type DoubleCopy,
+    launchClipboard,
+    onDoubleCopy,
+    onLaunchedAgain,
+    pasteClipboard,
+  } from "./lib/clipboard";
   import { allowsContextMenu } from "./lib/contextmenu";
   import { formatOptions } from "./lib/formats";
   import { type HistoryEntry, restore } from "./lib/history";
@@ -235,13 +242,30 @@
     toldUpdate = words;
   });
 
+  // doc-1 §6.5: translated even when it is the text translated last, since the user asked for it.
+  function translateDoubleCopy(copy: DoubleCopy) {
+    if (copy.kind === "not-allowed") {
+      failure =
+        "2 回コピーした文を翻訳するには、システム設定の「プライバシーとセキュリティ」にある「ほかのアプリからのペースト」で tiny-translator を許可してください。一覧に無いときは、先に貼り付けボタンを一度押して確認に答えると並びます。";
+      announce(failure);
+      return;
+    }
+    source = copy.text;
+    void translate();
+  }
+
   onMount(() => {
     void translateClipboard();
     checkUpdateQuietly();
-    return onLaunchedAgain(() => {
+    const stopLaunches = onLaunchedAgain(() => {
       void translateClipboard();
       checkUpdateQuietly();
     });
+    const stopCopies = onDoubleCopy(translateDoubleCopy);
+    return () => {
+      stopLaunches();
+      stopCopies();
+    };
   });
 
   function onContextmenu(event: MouseEvent) {

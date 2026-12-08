@@ -1,8 +1,11 @@
 mod background;
 mod clipboard;
 mod document;
+mod double_copy;
 mod download;
 mod engine;
+#[cfg(target_os = "windows")]
+mod foreground;
 mod format;
 mod history;
 mod html;
@@ -48,6 +51,9 @@ const ENGINE_STATE_EVENT: &str = "engine-state";
 /// once more (doc-1 §5).
 const LAUNCHED_AGAIN_EVENT: &str = "launched-again";
 
+/// Tells the screen what a double copy brought (doc-1 §6.5), as [`double_copied`] gives it.
+const DOUBLE_COPY_EVENT: &str = "double-copy";
+
 /// Carries every change of the update's phase to the screen, as [`update::payload`].
 const UPDATE_STATE_EVENT: &str = "update-state";
 
@@ -87,12 +93,17 @@ pub fn run() {
             app.manage(settings);
             app.manage(Translator::default());
             app.manage(LaunchMemory::new(data_dir.join("launch-clipboard")));
+            app.manage(Arc::new(double_copy::Watch::default()));
             app.manage(open_history(&data_dir));
             app.manage(Downloads::default());
             app.manage(Updates::new(&data_dir));
             background::show_tray(
                 app.handle(),
                 app.state::<Arc<SettingsStore>>().get().run_in_background,
+            );
+            watch_double_copies(
+                app.handle(),
+                app.state::<Arc<SettingsStore>>().get().double_copy,
             );
             Ok(())
         })
@@ -169,6 +180,12 @@ fn disable_browser_keys(app: &tauri::App) {
 }
 
 fn launched_again(app: &AppHandle) {
+    bring_up(app);
+    let _ = app.emit(LAUNCHED_AGAIN_EVENT, ());
+}
+
+/// Shows the main window in front, as a second launch does.
+fn bring_up(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         // Hidden while the app ran in the background, which released the engine: started before
         // the window is back, as at launch (doc-1 §5).
@@ -177,9 +194,64 @@ fn launched_again(app: &AppHandle) {
         }
         let _ = window.unminimize();
         let _ = window.show();
-        let _ = window.set_focus();
+        focus(&window);
     }
-    let _ = app.emit(LAUNCHED_AGAIN_EVENT, ());
+}
+
+#[cfg(not(target_os = "windows"))]
+fn focus(window: &tauri::WebviewWindow) {
+    let _ = window.set_focus();
+}
+
+/// Not `set_focus`, which presses Alt in the app in front (foreground.rs).
+#[cfg(target_os = "windows")]
+fn focus(window: &tauri::WebviewWindow) {
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd = hwnd.0 as usize;
+    // Queued behind the `show` before it, which a thread other than the main one only queues too.
+    let _ = window.run_on_main_thread(move || foreground::bring_to_front(hwnd));
+}
+
+/// What a double copy asks of the app: the clipboard's text, and the main window in front.
+struct DoubleCopyHost(AppHandle);
+
+impl double_copy::Host for DoubleCopyHost {
+    fn app_in_front(&self) -> bool {
+        self.0
+            .get_webview_window(MAIN_WINDOW)
+            .and_then(|window| window.is_focused().ok())
+            .unwrap_or(false)
+    }
+
+    fn double_copied(&self) {
+        double_copied(&self.0);
+    }
+}
+
+fn watch_double_copies(app: &AppHandle, on: bool) {
+    app.state::<Arc<double_copy::Watch>>()
+        .set(on, DoubleCopyHost(app.clone()));
+}
+
+/// Brings the window up with what a double copy brought (doc-1 §6.5): `["text", text]` to
+/// translate, even when it is the text translated last, or `["not-allowed", null]` when reading
+/// would make macOS ask the user (2026-12-09 owner decision: read only as 起動時のクリップボード翻訳
+/// reads). A clipboard without text leaves the window where it is.
+fn double_copied(app: &AppHandle) {
+    if !clipboard::readable_without_asking() {
+        bring_up(app);
+        let _ = app.emit(DOUBLE_COPY_EVENT, ("not-allowed", None::<String>));
+        return;
+    }
+    let Some(text) = read_clipboard(app).filter(|text| !text.trim().is_empty()) else {
+        return;
+    };
+    // So that the next launch does not translate it once more.
+    app.state::<LaunchMemory>().take(&text);
+    bring_up(app);
+    let _ = app.emit(DOUBLE_COPY_EVENT, ("text", Some(text)));
 }
 
 /// `[state, error]`: a pair rather than an object, so the crate needs no serde derive for it.
@@ -477,9 +549,11 @@ fn settings_save(
 ) -> Result<(), String> {
     let settings = settings::from_value(&settings)?;
     let run_in_background = settings.run_in_background;
+    let double_copy = settings.double_copy;
     let applied = apply_settings(&store, &engine, settings);
     // Whether or not they were saved, the settings are in effect.
     background::show_tray(&app, run_in_background);
+    watch_double_copies(&app, double_copy);
     applied
 }
 
@@ -804,10 +878,15 @@ fn read_clipboard(app: &AppHandle) -> Option<String> {
         .map(clipboard::with_lf_line_breaks)
 }
 
+/// Writes the clipboard as the app's own write, which no double copy counts (doc-1 §6.5).
 #[tauri::command]
-fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
-    app.clipboard()
-        .write_text(text)
+fn copy_text(
+    app: AppHandle,
+    watch: State<'_, Arc<double_copy::Watch>>,
+    text: String,
+) -> Result<(), String> {
+    watch
+        .write(|| app.clipboard().write_text(text))
         .map_err(|err| err.to_string())
 }
 

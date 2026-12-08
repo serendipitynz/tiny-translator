@@ -40,6 +40,10 @@ pub struct Settings {
     /// and the engine released, rather than ending it (doc-1 §5). Off by default (2026-12-08 owner
     /// decision): what stays takes memory while nothing is being translated.
     pub run_in_background: bool,
+    /// Whether copying twice in quick succession in any app brings the window up to translate what
+    /// was copied (doc-1 §6.5). Off by default (2026-12-09 owner decision): it answers copies made
+    /// in every app, so it runs only where the user chose it.
+    pub double_copy: bool,
 }
 
 impl Default for Settings {
@@ -53,6 +57,7 @@ impl Default for Settings {
             untranslated_keys: Vec::new(),
             update_check: true,
             run_in_background: false,
+            double_copy: false,
         }
     }
 }
@@ -180,6 +185,10 @@ fn from_fields(fields: &Map<String, Value>, fallback: &Settings) -> Settings {
             .get("runInBackground")
             .and_then(Value::as_bool)
             .unwrap_or(fallback.run_in_background),
+        double_copy: fields
+            .get("doubleCopy")
+            .and_then(Value::as_bool)
+            .unwrap_or(fallback.double_copy),
     }
 }
 
@@ -194,6 +203,7 @@ pub fn to_value(settings: &Settings) -> Value {
         "untranslatedKeys": settings.untranslated_keys,
         "updateCheck": settings.update_check,
         "runInBackground": settings.run_in_background,
+        "doubleCopy": settings.double_copy,
     })
 }
 
@@ -269,6 +279,7 @@ mod tests {
             untranslated_keys: vec!["id".into(), "url".into()],
             update_check: false,
             run_in_background: true,
+            double_copy: true,
         }
     }
 
@@ -347,7 +358,7 @@ mod tests {
         let dir = Dir::new("lenient");
         let text = r#"{"firstLanguage": "en", "secondLanguage": 3, "idleReleaseMinutes": -1,
             "model": 5, "launchClipboard": "no", "untranslatedKeys": ["id", 2],
-            "updateCheck": "off", "runInBackground": 1}"#;
+            "updateCheck": "off", "runInBackground": 1, "doubleCopy": "yes"}"#;
         fs::write(dir.file(), text).unwrap();
         let (settings, state) = load(&dir.file(), 1);
         assert_eq!(state, FileState::Read);

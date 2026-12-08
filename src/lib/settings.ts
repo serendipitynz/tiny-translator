@@ -20,6 +20,8 @@ export interface Settings {
   updateCheck: boolean;
   /** Whether closing the window leaves the app running in the background (常駐, doc-1 §5). */
   runInBackground: boolean;
+  /** Whether copying twice in quick succession in any app translates what was copied (doc-1 §6.5). */
+  doubleCopy: boolean;
 }
 
 /** How `settings.json` stood when it was read at launch, or after the last save. */
@@ -157,6 +159,7 @@ export function sameSettings(a: Settings, b: Settings): boolean {
     a.launchClipboard === b.launchClipboard &&
     a.updateCheck === b.updateCheck &&
     a.runInBackground === b.runInBackground &&
+    a.doubleCopy === b.doubleCopy &&
     a.untranslatedKeys.length === b.untranslatedKeys.length &&
     a.untranslatedKeys.every((key, index) => key === b.untranslatedKeys[index])
   );
