@@ -4,11 +4,11 @@ title: ウィンドウを閉じてもアプリを動かし続ける常駐を作�
 status: In Review
 assignee: []
 created_date: '2026-12-07T22:51:47Z'
-updated_date: '2026-12-08T07:15:51Z'
+updated_date: '2026-12-08T08:25:00Z'
 labels: []
 dependencies: []
 references:
-  - https://github.com/tanakh/plamo-translate-desktop
+  - 'https://github.com/tanakh/plamo-translate-desktop'
 documentation:
   - backlog/docs/doc-1 - tiny-translator-の設計.md
 type: feature
@@ -27,7 +27,7 @@ ordinal: 40000
 - [x] #2 常駐中にアプリをもう一度起動したとき (macOS では Dock・Finder・Spotlight からの再オープンを含む)、ウィンドウが開いて前面に出る
 - [x] #3 常駐中もアプリを明示的に終了でき、そのとき翻訳エンジンも終了する
 - [x] #4 常駐を無効にしているときは、今と同じくウィンドウを閉じるとアプリが終了する
-- [ ] #5 常駐中 (翻訳エンジンの解放後) のメモリを macOS と Windows で測り、ウィンドウを開き直す入口と合わせて doc-1 §5 に書いている
+- [x] #5 常駐中 (翻訳エンジンの解放後) のメモリを macOS と Windows で測り、ウィンドウを開き直す入口と合わせて doc-1 §5 に書いている
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -54,4 +54,7 @@ ordinal: 40000
 - 常駐中のメモリ (macOS): アクティビティモニタの「メモリ」約 85 MB (本体 26・WebContent 39・GPU 14・Networking 6)、RSS 約 113〜124 MB。2B を読み込んで開いている状態は約 340 MB。doc-1 §5.1 に書いた。
 - AC #5 は未チェック: Windows の実機がなく、動作もメモリも確かめていない。通知領域のコードは tauri だけに依存する小さなクレートへ写して x86_64-pc-windows-msvc 向けの cargo clippy を通しただけ (アプリ全体は ring と SQLite の C ビルドに Windows のヘッダーが要るので macOS から確かめられない)。doc-1 §11 に残した。
 - テスト: cargo test 257 件 (1 件 ignored)、cargo clippy --all-targets、vitest 114 件、svelte-check、biome がすべて通った。
+
+- Windows での確認 (2026-12-08、GPU 機: Ryzen 7 5800X・RTX 5060 Ti・48 GB、Windows 11 10.0.26200、pnpm tauri build --no-bundle の exe、2B): 常駐を無効にして閉じるとアプリと llama-server が両方終了 (AC #4)。設定画面で常駐を有効・無効にして保存すると、通知領域のアイコンが置かれ・取り除かれた。有効にして閉じるボタンで閉じると同じプロセスが残ってウィンドウが隠れ llama-server が終了 (AC #1)。常駐中に exe をもう一度起動すると同じプロセスのままウィンドウが前面に出て llama-server が起動 (AC #2)。通知領域のアイコンの左クリックとメニューの「開く」でも開き直せ、読み込み中に閉じても llama-server は終了した。読み込み中にメニューの「終了」でアプリと llama-server が両方終了 (AC #3)。通知領域の操作はオーナーが行い、プロセスとウィンドウの状態を 1 秒ごとに記録して確かめた。
+- 常駐中のメモリ (Windows): アプリとその子孫のプロセスのプライベートワーキングセット (タスクマネージャーの「メモリ」) の合計が約 85〜89 MB (本体 4・WebView2 81〜85)、ワーキングセットの合計が約 377〜381 MB。2B を読み込んだ状態は約 472〜477 MB (うち llama-server 385)。doc-1 §5.1 に書き、§11 の項目を確認済みにした。上の「AC #5 は未チェック」はこれで解消した。
 <!-- SECTION:NOTES:END -->
