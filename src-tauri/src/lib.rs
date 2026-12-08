@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clipboard::LaunchMemory;
-use engine::{Engine, EngineState, Status};
+use engine::{AcquireError, Engine, EngineState, Status};
 use history::History;
 use serde_json::{Value, json};
 use settings::{FileState, Settings};
@@ -238,30 +238,31 @@ async fn translate(
     // The wait for the engine and the stream are blocking, and would otherwise hold one of the
     // async runtime's few threads for the whole translation.
     tauri::async_runtime::spawn_blocking(move || {
-        let result = app
-            .state::<Engine>()
-            .acquire()
-            .map_err(|err| err.to_string());
-        let outcome = result.and_then(|lease| {
-            let mut model = translate::EngineModel {
-                port: lease.port(),
-                api_key: lease.api_key(),
-                cancel: &cancel,
-            };
-            translate_and_record(
-                &mut model,
-                lease.model(),
-                &request,
-                &app.state::<HistoryState>(),
-                |update| {
-                    let message = match update {
-                        document::Update::Append(text) => ("append", text.to_owned()),
-                        document::Update::Replace(text) => ("replace", text.to_owned()),
-                    };
-                    let _ = on_update.send(message);
-                },
-            )
-        });
+        let outcome = match app.state::<Engine>().acquire() {
+            // Only closing the window releases the engine, and it stops the translation too.
+            Err(AcquireError::Released) => Ok(translate::Outcome::Stopped),
+            Err(err) => Err(err.to_string()),
+            Ok(lease) => {
+                let mut model = translate::EngineModel {
+                    port: lease.port(),
+                    api_key: lease.api_key(),
+                    cancel: &cancel,
+                };
+                translate_and_record(
+                    &mut model,
+                    lease.model(),
+                    &request,
+                    &app.state::<HistoryState>(),
+                    |update| {
+                        let message = match update {
+                            document::Update::Append(text) => ("append", text.to_owned()),
+                            document::Update::Replace(text) => ("replace", text.to_owned()),
+                        };
+                        let _ = on_update.send(message);
+                    },
+                )
+            }
+        };
         app.state::<Translator>().end(&cancel);
         outcome.map(translate::Outcome::as_str)
     })
