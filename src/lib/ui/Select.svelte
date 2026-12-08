@@ -10,11 +10,16 @@
 
   interface Props {
     label: string;
+    /**
+     * Reads the label aloud and shows it as a tooltip, but does not draw it: for a selector whose
+     * place already names it to the eye, such as one beside a panel's heading.
+     */
+    labelHidden?: boolean;
     options: readonly SelectOption[];
     value: string;
   }
 
-  let { label, options, value = $bindable() }: Props = $props();
+  let { label, labelHidden = false, options, value = $bindable() }: Props = $props();
 
   // Named by the words alone: a label that wraps the select would also fold its current value
   // into the name.
@@ -26,9 +31,9 @@
      select inside it is made transparent. The select itself stays native, so its list, keyboard
      and reading are the platform's. -->
 <label class="field">
-  <span class="name" id={nameId}>{label}</span>
+  <span class={["name", labelHidden && "visually-hidden"]} id={nameId}>{label}</span>
   <span class="frame">
-    <select bind:value aria-labelledby={nameId}>
+    <select bind:value aria-labelledby={nameId} title={labelHidden ? label : undefined}>
       {#each options as option (option.value)}
         <option value={option.value}>{option.label}</option>
       {/each}
