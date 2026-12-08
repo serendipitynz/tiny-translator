@@ -4,12 +4,12 @@ title: メイン画面の上の 2 本のバーをなくし、原文と訳文の�
 status: To Do
 assignee: []
 created_date: '2026-12-07T23:45:18Z'
-updated_date: '2026-12-08T01:49:28Z'
+updated_date: '2026-12-08T02:26:40Z'
 labels: []
 dependencies: []
 references:
-  - backlog/docs/images/task-42-current-bar.png
-  - backlog/docs/images/task-42-redesign.png
+  - backlog/tasks/images/task-42-current-bar.png
+  - backlog/tasks/images/task-42-redesign.png
 documentation:
   - backlog/docs/doc-1 - tiny-translator-の設計.md
 type: enhancement
@@ -23,11 +23,11 @@ ordinal: 42000
 
 今の画面の上部 (2 本のバー):
 
-![今の画面の上部の 2 本のバー](../docs/images/task-42-current-bar.png)
+![今の画面の上部の 2 本のバー](images/task-42-current-bar.png)
 
 オーナーが示した新しい配置:
 
-![新しい配置の案](../docs/images/task-42-redesign.png)
+![新しい配置の案](images/task-42-redesign.png)
 
 図にすると次のとおり:
 
