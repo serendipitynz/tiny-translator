@@ -1,10 +1,10 @@
 ---
 id: TASK-30
 title: アプリの自動更新を作る
-status: In Review
+status: Done
 assignee: []
-created_date: '2026-11-10 08:10'
-updated_date: '2026-11-11 00:16'
+created_date: '2026-11-10T08:10:00Z'
+updated_date: '2026-12-08T21:31:56Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -22,7 +22,7 @@ ordinal: 30000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 macOS と Windows の配布物で、新しい版が公開されるとアプリが画面で知らせ、利用者の操作で更新して再起動できる
+- [x] #1 macOS と Windows の配布物で、新しい版が公開されるとアプリが画面で知らせ、利用者の操作で更新して再起動できる
 - [x] #2 更新物の真正性を検証し、検証できないものは適用しない
 - [x] #3 新しい版の確認を設定で止められ、ネットワークが無いときは翻訳を妨げず、エラーも表示しない
 - [x] #4 新しい版を公開する手順 (更新物の作成と置き場所) を README か doc-1 に書いている
@@ -59,4 +59,18 @@ ordinal: 30000
   - `write-updater-manifest.py` を minisign 0.12 で試した。正しい鍵なら両 OS 分の `latest.json` を書き、鍵違い・バージョン違い・バージョンの無い署名では失敗した。
   - pnpm test (108)、pnpm check、pnpm lint、cargo clippy -D warnings、cargo test (236) が通る。
 - 未確認 (AC#1 を未チェックにしている理由): Windows での更新と、GitHub の公開済みのリリースからの更新。リリースのワークフローの更新物の作成と latest.json の生成も、最初のタグで初めて動く。前提として、オーナーが `TAURI_SIGNING_PRIVATE_KEY`・`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` を登録し、リポジトリを public にしてから最初のタグを打つ。
+
+- 検証 (2026-12-09、GitHub の公開済みのリリース): v0.2.0 を公開した。リリースのワークフローは、macOS のジョブが GitHub のランナー不足で 2 回取り消され (1 ステップも動かず)、3 回目で成功した。`latest.json` は 0.2.0 で、両 OS の URL が v0.2.0 の配布物を指し、署名の信頼済みコメントも両 OS とも `version:0.2.0` だった。
+  - AC#1: macOS (M2) と Windows で、GitHub の v0.1.0 のメイン画面に「新しいバージョン 0.2.0 があります。更新するとアプリを再起動します。」と「更新して再起動」が出て、押すと 0.2.0 に入れ替わって再起動した (オーナーが両 OS で確認)。macOS では `/Applications/tiny-translator.app` が 0.2.0 になっていることも確かめた。
+  - 公開の直後に起動しても案内は出なかった。公開前に起動したとき「新しいバージョンなし」で `update-checked` が書かれ、そこから 24 時間は起動時の確認をしないため (仕様どおり)。手元の開発用ビルドも同じ識別子のデータフォルダーを使うので、開発用ビルドの起動でもこの時刻は進む。リリース直後に確かめるときは、アプリを終了して `update-checked` を消すか、設定の「今すぐ確認」を使う。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+tauri-plugin-updater で、配布したアプリが GitHub の最新リリースの `latest.json` を起動時に 1 日 1 回まで確かめ、新しいバージョンをメイン画面で知らせて、利用者の操作で更新して再起動するようにした。更新物は minisign の署名と署名内のバージョンを照合し、検証できないものは適用しない。確認は設定で止められ、ネットワークが無いときは何も表示しない。リリースのワークフローが更新物と `latest.json` を作り、README と doc-1 に公開手順と R1 の例外を書いた。
+
+検証: 手元の macOS でローカルの更新サーバーを使った更新と改ざんの拒否 (2026-11-11)、GitHub で公開した v0.2.0 への v0.1.0 からの更新を macOS と Windows で確認した (2026-12-09)。
+
+残る点: 今回確かめたのは v0.1.0 に入っている更新処理。v0.2.0 で加わった常駐 (TASK-40) の状態から更新する動きは、次のバージョンを公開したときに初めて確かめられる。
+<!-- SECTION:FINAL_SUMMARY:END -->
