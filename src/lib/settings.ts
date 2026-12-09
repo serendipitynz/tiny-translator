@@ -22,6 +22,8 @@ export interface Settings {
   runInBackground: boolean;
   /** Whether copying twice in quick succession in any app translates what was copied (doc-1 §6.5). */
   doubleCopy: boolean;
+  /** Whether the Dock drops the app's icon while 常駐 keeps the window hidden, on macOS (doc-1 §5.1). */
+  hideDockIcon: boolean;
 }
 
 /** How `settings.json` stood when it was read at launch, or after the last save. */
@@ -47,6 +49,11 @@ export function loadSettings(): Promise<LoadedSettings> {
  */
 export function saveSettings(settings: Settings): Promise<void> {
   return invoke("settings_save", { settings });
+}
+
+/** The OS the app runs on, as Rust's `std::env::consts::OS` names it ("macos", "windows"). */
+export function platform(): Promise<string> {
+  return invoke<string>("platform");
 }
 
 export interface ModelFile {
@@ -160,6 +167,7 @@ export function sameSettings(a: Settings, b: Settings): boolean {
     a.updateCheck === b.updateCheck &&
     a.runInBackground === b.runInBackground &&
     a.doubleCopy === b.doubleCopy &&
+    a.hideDockIcon === b.hideDockIcon &&
     a.untranslatedKeys.length === b.untranslatedKeys.length &&
     a.untranslatedKeys.every((key, index) => key === b.untranslatedKeys[index])
   );

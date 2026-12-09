@@ -27,6 +27,7 @@
     loadSettings,
     type Models,
     modelOptions,
+    platform,
     priorities,
     sameSettings,
     saveBlocker,
@@ -77,6 +78,7 @@
   let updateCheck = $state(true);
   let runInBackground = $state(false);
   let doubleCopy = $state(false);
+  let hideDockIcon = $state(false);
 
   let models = $state<Models | null>(null);
   let modelsFailure = $state<string | null>(null);
@@ -136,6 +138,7 @@
       updateCheck = settings.updateCheck;
       runInBackground = settings.runInBackground;
       doubleCopy = settings.doubleCopy;
+      hideDockIcon = settings.hideDockIcon;
     } catch (error) {
       loadFailure = `設定を読み込めませんでした: ${error}`;
       return;
@@ -164,6 +167,13 @@
 
   let fetchOpen = $state(false);
   let licenceOpen = $state(false);
+
+  /** Only macOS has a Dock to take the icon out of while 常駐 hides the window (doc-1 §5.1). */
+  let macos = $state(false);
+  platform().then(
+    (os) => (macos = os === "macos"),
+    () => {},
+  );
 
   /** The running version, so the user can tell an update arrived; null until it is read. */
   let version = $state<string | null>(null);
@@ -244,6 +254,7 @@
           updateCheck,
           runInBackground,
           doubleCopy,
+          hideDockIcon,
         },
   );
   let appearance = $derived<Appearance>({ family, mode });
@@ -427,6 +438,13 @@
               description="ウィンドウを閉じてもアプリを終了せず、翻訳エンジンだけを終了してメモリを返します。macOS では Dock のアイコンから、Windows では通知領域のアイコンから開き直せます。アプリを終了するには、macOS では Cmd+Q か Dock のメニューの「終了」を、Windows では通知領域のアイコンのメニューの「終了」を使います。"
               bind:checked={runInBackground}
             />
+            {#if macos && runInBackground}
+              <Checkbox
+                label="常駐中は Dock にアイコンを出さない"
+                description="ウィンドウを閉じている間は、Dock にもメニューバーにもアイコンを出しません。開き直すには、Finder か Spotlight からアプリをもう一度開くか、2 回コピーで翻訳します。終了するには、開き直してから Cmd+Q を押します。"
+                bind:checked={hideDockIcon}
+              />
+            {/if}
           </div>
         {/snippet}
       </Panel>

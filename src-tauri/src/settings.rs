@@ -44,6 +44,10 @@ pub struct Settings {
     /// was copied (doc-1 §6.5). Off by default (2026-12-09 owner decision): it answers copies made
     /// in every app, so it runs only where the user chose it.
     pub double_copy: bool,
+    /// Whether the Dock drops the app's icon while 常駐 keeps the window hidden, on macOS (doc-1
+    /// §5.1). Off by default (2026-12-09 owner decision): without the icon the app can be opened
+    /// again only from Finder or Spotlight, or by a double copy.
+    pub hide_dock_icon: bool,
 }
 
 impl Default for Settings {
@@ -58,6 +62,7 @@ impl Default for Settings {
             update_check: true,
             run_in_background: false,
             double_copy: false,
+            hide_dock_icon: false,
         }
     }
 }
@@ -189,6 +194,10 @@ fn from_fields(fields: &Map<String, Value>, fallback: &Settings) -> Settings {
             .get("doubleCopy")
             .and_then(Value::as_bool)
             .unwrap_or(fallback.double_copy),
+        hide_dock_icon: fields
+            .get("hideDockIcon")
+            .and_then(Value::as_bool)
+            .unwrap_or(fallback.hide_dock_icon),
     }
 }
 
@@ -204,6 +213,7 @@ pub fn to_value(settings: &Settings) -> Value {
         "updateCheck": settings.update_check,
         "runInBackground": settings.run_in_background,
         "doubleCopy": settings.double_copy,
+        "hideDockIcon": settings.hide_dock_icon,
     })
 }
 
@@ -280,6 +290,7 @@ mod tests {
             update_check: false,
             run_in_background: true,
             double_copy: true,
+            hide_dock_icon: true,
         }
     }
 

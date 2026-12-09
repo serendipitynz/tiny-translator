@@ -122,6 +122,7 @@ pub fn run() {
             history_clear,
             settings_get,
             settings_save,
+            platform,
             models_list,
             models_catalog,
             model_download,
@@ -191,6 +192,7 @@ fn bring_up(app: &AppHandle) {
         // the window is back, as at launch (doc-1 §5).
         if !window.is_visible().unwrap_or(true) {
             app.state::<Engine>().start();
+            background::return_to_dock(app);
         }
         let _ = window.unminimize();
         let _ = window.show();
@@ -536,6 +538,12 @@ fn settings_get(store: State<'_, Arc<SettingsStore>>) -> Value {
         FileState::Newer { version } => json!({ "state": "newer", "version": version }),
     };
     json!({ "settings": settings::to_value(&current.0), "file": file })
+}
+
+/// The OS the app runs on, as `std::env::consts::OS` names it, for the settings only one OS has.
+#[tauri::command]
+fn platform() -> &'static str {
+    std::env::consts::OS
 }
 
 /// Puts `settings` into effect at once and saves them. They stay in effect for this launch even
