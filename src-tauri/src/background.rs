@@ -1,6 +1,7 @@
 //! 常駐 (doc-1 §5, TASK-40): with the setting on, closing the window hides it and releases the
 //! engine instead of ending the app, so the app can be opened again — from the Dock on macOS, from
-//! the notification area on Windows — without loading the screen again.
+//! the notification area on Windows — without loading the screen again. On macOS the Dock's icon can
+//! go too (TASK-44), leaving Finder, Spotlight and a double copy to open the app again.
 //!
 //! The window is hidden rather than destroyed (2026-12-08 owner decision): opening it again is then
 //! immediate and keeps the source and the translation, at the cost of the WebView's processes
@@ -24,18 +25,57 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     };
     let app = window.app_handle();
-    if window.label() != MAIN_WINDOW
-        || !app.state::<Arc<SettingsStore>>().get().run_in_background
-        || !can_reopen(app)
-    {
+    let settings = app.state::<Arc<SettingsStore>>().get();
+    if window.label() != MAIN_WINDOW || !settings.run_in_background || !can_reopen(app) {
         return;
     }
     api.prevent_close();
     if let Err(err) = window.hide() {
         eprintln!("could not hide the window: {err}");
     }
+    if settings.hide_dock_icon {
+        leave_dock(app);
+    }
     app.state::<Translator>().stop();
     app.state::<Engine>().release();
+}
+
+/// Takes the app's icon out of the Dock while the window is hidden, on macOS (TASK-44). The app
+/// becomes an accessory, as a menu bar app is, and is hidden so that macOS brings the app used
+/// before it to the front: an accessory left active would keep the keyboard with no window to type
+/// in. The policy is switched rather than `set_dock_visibility`, which tao ignores for a second
+/// after the icon came back, so closing the window right after opening it would leave the icon.
+#[cfg(target_os = "macos")]
+fn leave_dock(app: &AppHandle) {
+    if let Err(err) = app.set_activation_policy(tauri::ActivationPolicy::Accessory) {
+        eprintln!("could not take the icon out of the Dock: {err}");
+        return;
+    }
+    if let Err(err) = app.hide() {
+        eprintln!("could not hand the front to another app: {err}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn leave_dock(app: &AppHandle) {
+    let _ = app;
+}
+
+/// Puts the app's icon back in the Dock, and its menu bar back, before the window is shown again.
+/// Harmless when the icon never left.
+#[cfg(target_os = "macos")]
+pub fn return_to_dock(app: &AppHandle) {
+    if let Err(err) = app.set_activation_policy(tauri::ActivationPolicy::Regular) {
+        eprintln!("could not put the icon back in the Dock: {err}");
+    }
+    if let Err(err) = app.show() {
+        eprintln!("could not unhide the app: {err}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn return_to_dock(app: &AppHandle) {
+    let _ = app;
 }
 
 /// Whether a hidden window could be brought back, and the app ended, by the user. On Windows only
