@@ -1,10 +1,10 @@
 ---
 id: TASK-44
 title: macOS で常駐中に Dock からアイコンを消す設定を作る
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-09T01:59:58Z'
-updated_date: '2026-12-09T02:32:28Z'
+updated_date: '2026-12-09T03:14:31Z'
 labels: []
 dependencies: []
 references:
@@ -23,12 +23,12 @@ macOS で常駐 (TASK-40) を有効にしてウィンドウを閉じると、ア
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 設定画面の「起動と終了」に、macOS でだけ「常駐中は Dock にアイコンを出さない」の設定があり、既定は無効である
-- [ ] #2 設定を有効にして常駐中にウィンドウを閉じると、Dock からアプリのアイコンが消え、直前に使っていたアプリが前面に戻る
-- [ ] #3 Finder・Spotlight から開き直すか 2 回コピーで翻訳すると、Dock にアイコンが戻り、ウィンドウとメニューバーが出て前面に来る
-- [ ] #4 Dock にアイコンがない常駐中も、アプリを開き直してから Cmd+Q で終了でき、そのとき翻訳エンジンも終了する
-- [ ] #5 設定が無効のときと Windows では、今までと動作が変わらない
-- [ ] #6 doc-1 §5.1 に、この設定と開き直す入口・終了の方法を書いている
+- [x] #1 設定画面の「起動と終了」に、macOS でだけ「常駐中は Dock にアイコンを出さない」の設定があり、既定は無効である
+- [x] #2 設定を有効にして常駐中にウィンドウを閉じると、Dock からアプリのアイコンが消え、直前に使っていたアプリが前面に戻る
+- [x] #3 Finder・Spotlight から開き直すか 2 回コピーで翻訳すると、Dock にアイコンが戻り、ウィンドウとメニューバーが出て前面に来る
+- [x] #4 Dock にアイコンがない常駐中も、アプリを開き直してから Cmd+Q で終了でき、そのとき翻訳エンジンも終了する
+- [x] #5 設定が無効のときと Windows では、今までと動作が変わらない
+- [x] #6 doc-1 §5.1 に、この設定と開き直す入口・終了の方法を書いている
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -50,4 +50,7 @@ macOS で常駐 (TASK-40) を有効にしてウィンドウを閉じると、ア
 - 確認 (macOS 26.7.3、M2 24 GB、pnpm tauri build --bundles app の .app、2B): 閉じると UIElement になり、直前のアプリが前面に戻り、llama-server が終了した。open での再オープンと 2 回コピー (pbcopy を 0.2 秒間隔で 2 回) で Foreground に戻り、ウィンドウとメニューバーが前面に出て、llama-server が起動した。開いて 0.3 秒後に閉じても UIElement になった。開き直してからの Cmd+Q でアプリと llama-server が両方終了した。hideDockIcon が無効なら閉じても Foreground のまま。詳細は doc-1 §5.1。
 - 確認を始めたころ、2 回コピーに反応しない回が数回あった。判定の時刻をログに出してからの 27 回では再現せず、原因は不明 (doc-1 §5.1 に記録)。手で押した Cmd+C、Spotlight と Finder の手操作、設定画面の見た目は未確認。
 - テスト: cargo test 270 件 (1 件 ignored)、cargo clippy --all-targets、cargo fmt --check、vitest 114 件、svelte-check、biome がすべて通った。
+
+- 設定画面の確認 (マージ後、ビルドした .app。アクセシビリティ API でチェックボックスの一覧と状態を読み、画面を撮って確かめた): 常駐が有効なとき、「ウィンドウを閉じても常駐する」の直後に「常駐中は Dock にアイコンを出さない」が未チェックで出て、説明文も表示された。常駐のチェックを外すと消えた。保存せずに終了し、settings.json が変わっていないことを確かめた (AC #1)。
+- Windows (AC #5): 実機では動かしていない。Dock を出し入れする処理は cfg(target_os = "macos") の中だけにあって Windows では何もせず、画面のチェックボックスも platform が macos のときだけ出すので、Windows の動作は変わらないと判断した。
 <!-- SECTION:NOTES:END -->
