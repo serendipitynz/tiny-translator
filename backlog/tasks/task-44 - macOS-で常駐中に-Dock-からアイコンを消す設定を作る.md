@@ -4,7 +4,7 @@ title: macOS で常駐中に Dock からアイコンを消す設定を作る
 status: Done
 assignee: []
 created_date: '2026-12-09T01:59:58Z'
-updated_date: '2026-12-09T03:14:31Z'
+updated_date: '2026-12-09T03:43:26Z'
 labels: []
 dependencies: []
 references:
@@ -53,4 +53,6 @@ macOS で常駐 (TASK-40) を有効にしてウィンドウを閉じると、ア
 
 - 設定画面の確認 (マージ後、ビルドした .app。アクセシビリティ API でチェックボックスの一覧と状態を読み、画面を撮って確かめた): 常駐が有効なとき、「ウィンドウを閉じても常駐する」の直後に「常駐中は Dock にアイコンを出さない」が未チェックで出て、説明文も表示された。常駐のチェックを外すと消えた。保存せずに終了し、settings.json が変わっていないことを確かめた (AC #1)。
 - Windows (AC #5): 実機では動かしていない。Dock を出し入れする処理は cfg(target_os = "macos") の中だけにあって Windows では何もせず、画面のチェックボックスも platform が macos のときだけ出すので、Windows の動作は変わらないと判断した。
+
+- Windows (AC #5) の実機での確認 (2026-12-09): オーナーが Windows で動かし、問題がないことを確かめた。上の「Windows の実機では動かしていない」はこれで解消した。
 <!-- SECTION:NOTES:END -->
