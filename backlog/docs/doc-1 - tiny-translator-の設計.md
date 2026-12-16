@@ -3,7 +3,7 @@ id: doc-1
 title: tiny-translator の設計
 type: specification
 created_date: '2026-11-05T19:39:00Z'
-updated_date: '2026-12-09T02:28:10Z'
+updated_date: '2026-12-16T21:30:24Z'
 ---
 # tiny-translator 設計
 
@@ -759,8 +759,10 @@ Windows のクリップボードは CRLF で改行する。CRLF のままでも 
 #### ARB (TASK-31)
 
 対象にする i18n のリソースファイルは ARB と Apple .strings にした (2026-11-11 オーナー判断)。依存を増やさずに作れ、訳すべき文字列が値として分かれているためである。
-Android の strings.xml・YAML・gettext の .po・Apple の .xcstrings は形式ごとの別タスクに分けた。strings.xml と YAML は位置付きのパーサーの依存を足す判断が要り、
-.po と .xcstrings は原文を訳すのではなく訳文の欄 (`msgstr`、翻訳先の言語のエントリ) を埋める形なので、構造を変えずに訳すこの節の方式とは別の設計が要る。
+Android の strings.xml・YAML・gettext の .po・Apple の .xcstrings は対象にしない (2026-12-17 オーナー判断)。いったん形式ごとの別タスク (TASK-36〜39) に分けたが、
+これらの形式を訳すのはアプリ開発の補助としての使い方でオーナーに利用の想定があまりなく、ローカルの LLM で動く既存のツールもあるため、着手せずにアーカイブした。
+作る場合は、strings.xml と YAML は位置付きのパーサーの依存を足す判断が要り、.po と .xcstrings は原文を訳すのではなく訳文の欄 (`msgstr`、翻訳先の言語のエントリ) を埋める形なので、
+構造を変えずに訳すこの節の方式とは別の設計が要る。
 
 - ARB は Flutter のリソースファイル (Application Resource Bundle) で、中身は JSON である。JSON の翻訳と同じ走査で読み、JSON として読めない原文はエラーにする。
 - 最上位のオブジェクトの `@` で始まるキーの値は、中身ごと訳さない。`@@locale`・`@@last_modified` などファイル全体の属性と、`@greeting` の `description`・`placeholders`・`context` が当たる。
