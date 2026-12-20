@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
   import { clearBlocker, copyBlocker, stopBlocker, swapBlocker, translateBlocker } from "./lib/blockers";
   import {
@@ -21,10 +22,11 @@
   import { formatOptions } from "./lib/formats";
   import { type HistoryEntry, restore } from "./lib/history";
   import { settingsIndicator } from "./lib/indicator";
+  import CmdQNoticeModal from "./CmdQNoticeModal.svelte";
   import HistoryModal from "./HistoryModal.svelte";
-  import { listModels, loadSettings, priorities, type Settings } from "./lib/settings";
+  import { listModels, loadSettings, platform, priorities, type Settings, turnOffCmdQNotice } from "./lib/settings";
   import SettingsModal from "./SettingsModal.svelte";
-  import { isCopyTranslationShortcut, isTranslateShortcut } from "./lib/shortcuts";
+  import { isCloseWindowShortcut, isCopyTranslationShortcut, isTranslateShortcut } from "./lib/shortcuts";
   import {
     DEFAULT_UNTRANSLATED_KEYS,
     detectFormat,
@@ -262,11 +264,61 @@
       checkUpdateQuietly();
     });
     const stopCopies = onDoubleCopy(translateDoubleCopy);
+    // Captured, so Cmd+Q is seen before a modal, which keeps every key from the screen behind it: Cmd+W,
+    // a menu item, closes the window over a modal too.
+    window.addEventListener("keydown", onCloseWindowKey, { capture: true });
     return () => {
       stopLaunches();
       stopCopies();
+      window.removeEventListener("keydown", onCloseWindowKey, { capture: true });
     };
   });
+
+  /** Only macOS gives Cmd+Q to the window (doc-1 §5.1); false until the OS is read. */
+  let macos = false;
+  platform().then(
+    (os) => (macos = os === "macos"),
+    () => {},
+  );
+
+  let cmdQNoticeOpen = $state(false);
+
+  // doc-1 §5.1: Cmd+Q closes the window as Cmd+W does. The notice comes first only while 常駐 is on:
+  // with it off the app ends, which needs no telling (2026-12-20 owner decision).
+  function onCloseWindowKey(event: KeyboardEvent) {
+    if (!macos || !isCloseWindowShortcut(event)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (cmdQNoticeOpen) {
+      return;
+    }
+    if (settings?.runInBackground && settings.cmdQNotice) {
+      cmdQNoticeOpen = true;
+      return;
+    }
+    closeWindow();
+  }
+
+  function closeCmdQNotice(hideFromNow: boolean) {
+    cmdQNoticeOpen = false;
+    if (hideFromNow) {
+      if (settings !== null) {
+        settings = { ...settings, cmdQNotice: false };
+      }
+      // Off for this launch even when it cannot be saved; the window is closing, so there is no one to tell.
+      turnOffCmdQNotice().catch((error) => console.error(`could not save the Cmd+Q notice setting: ${error}`));
+    }
+    closeWindow();
+  }
+
+  /** Closes the window as its close button does, so 常駐 decides whether the app ends (doc-1 §5.1). */
+  function closeWindow() {
+    getCurrentWindow()
+      .close()
+      .catch((error) => console.error(`could not close the window: ${error}`));
+  }
 
   function onContextmenu(event: MouseEvent) {
     if (!allowsContextMenu(event.target as Element | null)) {
@@ -479,6 +531,10 @@
     }}
     notify={(words) => toast.show(words)}
   />
+{/if}
+
+{#if cmdQNoticeOpen}
+  <CmdQNoticeModal onclose={closeCmdQNotice} />
 {/if}
 
 <Toast bind:this={toast} />

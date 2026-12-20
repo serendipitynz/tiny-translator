@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCopyTranslationShortcut, isTranslateShortcut } from "./shortcuts";
+import { isCloseWindowShortcut, isCopyTranslationShortcut, isTranslateShortcut } from "./shortcuts";
 
 type Keys = Parameters<typeof isTranslateShortcut>[0];
 
@@ -45,5 +45,35 @@ describe("isCopyTranslationShortcut", () => {
 
   it("does nothing while an IME is composing", () => {
     expect(isCopyTranslationShortcut(keys("C", { metaKey: true, shiftKey: true, isComposing: true }))).toBe(false);
+  });
+});
+
+describe("isCloseWindowShortcut", () => {
+  const press = (
+    key: string,
+    { altKey = false, code = "KeyQ", ...rest }: Partial<Keys> & { altKey?: boolean; code?: string },
+  ) => isCloseWindowShortcut({ ...keys(key, rest), altKey, code });
+
+  it("takes Cmd+Q, whichever case the key arrives in", () => {
+    expect(press("q", { metaKey: true })).toBe(true);
+    expect(press("Q", { metaKey: true })).toBe(true);
+  });
+
+  it("takes Cmd+Q where Q sits elsewhere on a Latin layout, and not the letter on the Q key", () => {
+    expect(press("q", { metaKey: true, code: "KeyA" })).toBe(true);
+    expect(press("a", { metaKey: true, code: "KeyQ" })).toBe(false);
+  });
+
+  it("takes the Q key while an IME reports something other than a Latin letter", () => {
+    expect(press("た", { metaKey: true })).toBe(true);
+    expect(press("Process", { metaKey: true, keyCode: 229 })).toBe(true);
+    expect(press("た", { metaKey: true, code: "KeyT" })).toBe(false);
+  });
+
+  it("leaves Cmd+Shift+Q, Option+Cmd+Q, Ctrl+Q and a plain Q alone", () => {
+    expect(press("Q", { metaKey: true, shiftKey: true })).toBe(false);
+    expect(press("q", { metaKey: true, altKey: true })).toBe(false);
+    expect(press("q", { ctrlKey: true })).toBe(false);
+    expect(press("q", {})).toBe(false);
   });
 });
