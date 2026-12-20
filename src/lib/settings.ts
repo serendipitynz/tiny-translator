@@ -24,6 +24,8 @@ export interface Settings {
   doubleCopy: boolean;
   /** Whether the Dock drops the app's icon while 常駐 keeps the window hidden, on macOS (doc-1 §5.1). */
   hideDockIcon: boolean;
+  /** Whether Cmd+Q, which closes the window on macOS, tells how to end the app while 常駐 is on (doc-1 §5.1). */
+  cmdQNotice: boolean;
 }
 
 /** How `settings.json` stood when it was read at launch, or after the last save. */
@@ -49,6 +51,14 @@ export function loadSettings(): Promise<LoadedSettings> {
  */
 export function saveSettings(settings: Settings): Promise<void> {
   return invoke("settings_save", { settings });
+}
+
+/**
+ * Turns off the notice Cmd+Q shows, and saves that alone. Rejects with the reason when it could not be
+ * saved; it is off for this launch all the same.
+ */
+export function turnOffCmdQNotice(): Promise<void> {
+  return invoke("cmd_q_notice_off");
 }
 
 /** The OS the app runs on, as Rust's `std::env::consts::OS` names it ("macos", "windows"). */
@@ -168,6 +178,7 @@ export function sameSettings(a: Settings, b: Settings): boolean {
     a.runInBackground === b.runInBackground &&
     a.doubleCopy === b.doubleCopy &&
     a.hideDockIcon === b.hideDockIcon &&
+    a.cmdQNotice === b.cmdQNotice &&
     a.untranslatedKeys.length === b.untranslatedKeys.length &&
     a.untranslatedKeys.every((key, index) => key === b.untranslatedKeys[index])
   );

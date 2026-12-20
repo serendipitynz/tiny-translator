@@ -24,6 +24,7 @@ const settings: Settings = {
   runInBackground: false,
   doubleCopy: false,
   hideDockIcon: false,
+  cmdQNotice: true,
 };
 
 describe("priorities", () => {
@@ -107,6 +108,7 @@ describe("sameSettings", () => {
     expect(sameSettings(settings, { ...settings, runInBackground: true })).toBe(false);
     expect(sameSettings(settings, { ...settings, doubleCopy: true })).toBe(false);
     expect(sameSettings(settings, { ...settings, hideDockIcon: true })).toBe(false);
+    expect(sameSettings(settings, { ...settings, cmdQNotice: false })).toBe(false);
     expect(sameSettings(settings, { ...settings, idleReleaseMinutes: 0 })).toBe(false);
     const keyed = { ...settings, untranslatedKeys: ["id", "url"] };
     expect(sameSettings(keyed, { ...settings, untranslatedKeys: ["id", "url"] })).toBe(true);

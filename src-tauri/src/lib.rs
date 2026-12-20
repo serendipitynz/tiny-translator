@@ -122,6 +122,7 @@ pub fn run() {
             history_clear,
             settings_get,
             settings_save,
+            cmd_q_notice_off,
             platform,
             models_list,
             models_catalog,
@@ -583,6 +584,24 @@ fn apply_settings(
     if model_changed {
         engine.reload();
     }
+    if let Some(reason) = write_blocker {
+        return Err(reason);
+    }
+    settings::save(&store.path, &settings).map_err(|err| err.to_string())?;
+    store.lock().1 = FileState::Read;
+    Ok(())
+}
+
+/// Turns off the notice Cmd+Q shows on macOS (doc-1 §5.1), as its 今後表示しない asks, and saves
+/// that alone: the settings screen's draft is not involved, so nothing else it holds is saved with
+/// it. In effect for this launch even when it cannot be saved, as [`settings_save`] is.
+#[tauri::command]
+fn cmd_q_notice_off(store: State<'_, Arc<SettingsStore>>) -> Result<(), String> {
+    let (settings, write_blocker) = {
+        let mut current = store.lock();
+        current.0.cmd_q_notice = false;
+        (current.0.clone(), current.1.write_blocker())
+    };
     if let Some(reason) = write_blocker {
         return Err(reason);
     }
