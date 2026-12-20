@@ -1,10 +1,10 @@
 ---
 id: TASK-46
 title: macOS で Cmd+Q をウィンドウを閉じる操作にし、アプリの終了を Option+Cmd+Q にする
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-20T01:53:37Z'
-updated_date: '2026-12-20T03:48:50Z'
+updated_date: '2026-12-20T04:30:36Z'
 labels: []
 dependencies: []
 references:
@@ -32,7 +32,7 @@ macOS では今、Cmd+Q でアプリが終了し、常駐 (TASK-40) 中の 2 回
 - [x] #6 設定画面の「起動と終了」に macOS で常駐が有効なときだけ「Cmd+Q を押したときの注意を表示する」があり、既定は有効で、「今後表示しない」をチェックすると無効になり、有効に戻して保存すると再びダイアログが出る
 - [x] #7 macOS のアプリのメニューの「終了」に Option+Cmd+Q が表示される
 - [x] #8 設定画面の説明文と doc-1 §5・§5.1・§8.1 の終了の方法を Option+Cmd+Q に改めている
-- [ ] #9 Windows では動作が変わらない
+- [x] #9 Windows では動作が変わらない
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -75,4 +75,6 @@ macOS では今、Cmd+Q でアプリが終了し、常駐 (TASK-40) 中の 2 回
 - 手で押したキー、Dock のメニューを手で開いての「終了」。
 
 PR#40 のレビュー 1 回目 (Codex) の [P2] に対応した: 上のメモで「起きる条件が狭いので手当てしていない」とした件 (設定画面を開いたまま「今後表示しない」を選び、後で設定画面を保存すると true に戻る) は、具体的な再現手順があり反論できないので直した。画面が持つ cmdQNotice の現在値を設定画面に渡し、基準 (saved) と違えば、基準と下書きの cmdQNotice だけをその値に合わせる (followCmdQNotice、テスト付き)。ほかの項目の未保存の編集は残る。実機で、設定画面を開いたまま「今後表示しない」を選ぶと開き直した設定画面のチェックが外れ、別の項目 (起動時のクリップボード翻訳) を変えて保存しても cmdQNotice が false のままだった。pnpm test は 120 件通った。
+
+AC #9: オーナーが Windows で確かめ、動作が変わっていないことを確認した (2026-12-20)。
 <!-- SECTION:NOTES:END -->
