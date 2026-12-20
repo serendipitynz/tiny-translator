@@ -24,6 +24,8 @@ export interface Settings {
   doubleCopy: boolean;
   /** Whether the Dock drops the app's icon while 常駐 keeps the window hidden, on macOS (doc-1 §5.1). */
   hideDockIcon: boolean;
+  /** Whether Cmd+Q, which closes the window on macOS, tells how to end the app while 常駐 is on (doc-1 §5.1). */
+  cmdQNotice: boolean;
 }
 
 /** How `settings.json` stood when it was read at launch, or after the last save. */
@@ -49,6 +51,14 @@ export function loadSettings(): Promise<LoadedSettings> {
  */
 export function saveSettings(settings: Settings): Promise<void> {
   return invoke("settings_save", { settings });
+}
+
+/**
+ * Turns off the notice Cmd+Q shows, and saves that alone. Rejects with the reason when it could not be
+ * saved; it is off for this launch all the same.
+ */
+export function turnOffCmdQNotice(): Promise<void> {
+  return invoke("cmd_q_notice_off");
 }
 
 /** The OS the app runs on, as Rust's `std::env::consts::OS` names it ("macos", "windows"). */
@@ -168,9 +178,28 @@ export function sameSettings(a: Settings, b: Settings): boolean {
     a.runInBackground === b.runInBackground &&
     a.doubleCopy === b.doubleCopy &&
     a.hideDockIcon === b.hideDockIcon &&
+    a.cmdQNotice === b.cmdQNotice &&
     a.untranslatedKeys.length === b.untranslatedKeys.length &&
     a.untranslatedKeys.every((key, index) => key === b.untranslatedKeys[index])
   );
+}
+
+/**
+ * Brings the settings screen's saved baseline and its draft to the Cmd+Q notice setting in effect. The
+ * notice's 今後表示しない turns the setting off while the screen may be open; without this, saving the
+ * screen for any other change would write its stale value back. Only this field moves, so the other
+ * unsaved edits stay. A draft the user had already changed holds the new value anyway, the field being
+ * a yes or no that moved away from the baseline.
+ */
+export function followCmdQNotice(
+  saved: Settings,
+  draft: boolean,
+  inEffect: boolean,
+): { saved: Settings; draft: boolean } {
+  if (saved.cmdQNotice === inEffect) {
+    return { saved, draft };
+  }
+  return { saved: { ...saved, cmdQNotice: inEffect }, draft: inEffect };
 }
 
 /** Why the settings cannot be saved as they stand, or null when they can. */

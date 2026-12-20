@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   fileNotice,
+  followCmdQNotice,
   idleReleaseOptions,
   keysFromText,
   keysToText,
@@ -24,6 +25,7 @@ const settings: Settings = {
   runInBackground: false,
   doubleCopy: false,
   hideDockIcon: false,
+  cmdQNotice: true,
 };
 
 describe("priorities", () => {
@@ -107,6 +109,7 @@ describe("sameSettings", () => {
     expect(sameSettings(settings, { ...settings, runInBackground: true })).toBe(false);
     expect(sameSettings(settings, { ...settings, doubleCopy: true })).toBe(false);
     expect(sameSettings(settings, { ...settings, hideDockIcon: true })).toBe(false);
+    expect(sameSettings(settings, { ...settings, cmdQNotice: false })).toBe(false);
     expect(sameSettings(settings, { ...settings, idleReleaseMinutes: 0 })).toBe(false);
     const keyed = { ...settings, untranslatedKeys: ["id", "url"] };
     expect(sameSettings(keyed, { ...settings, untranslatedKeys: ["id", "url"] })).toBe(true);
@@ -144,5 +147,21 @@ describe("languageNotice", () => {
   it("names stored languages the selectors do not list", () => {
     expect(languageNotice(settings)).toBeNull();
     expect(languageNotice({ ...settings, secondLanguage: "xx" })).toContain("「xx」");
+  });
+});
+
+describe("followCmdQNotice", () => {
+  it("turns the notice off in the baseline and in the draft, leaving the other fields alone", () => {
+    const saved = { ...settings, idleReleaseMinutes: 30 };
+    expect(followCmdQNotice(saved, true, false)).toEqual({
+      saved: { ...saved, cmdQNotice: false },
+      draft: false,
+    });
+  });
+
+  it("changes nothing when the baseline already matches", () => {
+    const followed = followCmdQNotice(settings, false, true);
+    expect(followed.saved).toBe(settings);
+    expect(followed.draft).toBe(false);
   });
 });

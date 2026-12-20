@@ -19,6 +19,7 @@
     engineStateLabel,
     type FileState,
     fileNotice,
+    followCmdQNotice,
     idleReleaseOptions,
     keysFromText,
     keysToText,
@@ -52,11 +53,16 @@
     /** The settings are in effect: saved, or for this launch only when saving failed (doc-7 §5.3). */
     onsaved: (settings: Settings) => void;
     onclose: () => void;
+    /**
+     * The Cmd+Q notice setting in effect, which the notice's 今後表示しない can change while this screen is
+     * open (doc-1 §5.1); null while the screen behind has not read the settings.
+     */
+    cmdQNoticeInEffect: boolean | null;
     /** Tells the result of an operation done here (snz-design doc-9 §6.5). */
     notify: (words: string) => void;
   }
 
-  let { onsaved, onclose, notify }: Props = $props();
+  let { onsaved, onclose, notify, cmdQNoticeInEffect }: Props = $props();
 
   // How often the memory 目安 is read while the engine runs: often enough to follow a load, which
   // takes a few seconds (doc-1 §4.5), without running `ps` all the time.
@@ -79,6 +85,18 @@
   let runInBackground = $state(false);
   let doubleCopy = $state(false);
   let hideDockIcon = $state(false);
+  let cmdQNotice = $state(true);
+
+  $effect(() => {
+    if (saved === null || cmdQNoticeInEffect === null) {
+      return;
+    }
+    const followed = followCmdQNotice(saved, cmdQNotice, cmdQNoticeInEffect);
+    if (followed.saved !== saved) {
+      saved = followed.saved;
+      cmdQNotice = followed.draft;
+    }
+  });
 
   let models = $state<Models | null>(null);
   let modelsFailure = $state<string | null>(null);
@@ -139,6 +157,7 @@
       runInBackground = settings.runInBackground;
       doubleCopy = settings.doubleCopy;
       hideDockIcon = settings.hideDockIcon;
+      cmdQNotice = settings.cmdQNotice;
     } catch (error) {
       loadFailure = `設定を読み込めませんでした: ${error}`;
       return;
@@ -168,7 +187,10 @@
   let fetchOpen = $state(false);
   let licenceOpen = $state(false);
 
-  /** Only macOS has a Dock to take the icon out of while 常駐 hides the window (doc-1 §5.1). */
+  /**
+   * Only macOS has a Dock to take the icon out of while 常駐 hides the window, and a Cmd+Q that closes
+   * the window (doc-1 §5.1).
+   */
   let macos = $state(false);
   platform().then(
     (os) => (macos = os === "macos"),
@@ -255,6 +277,7 @@
           runInBackground,
           doubleCopy,
           hideDockIcon,
+          cmdQNotice,
         },
   );
   let appearance = $derived<Appearance>({ family, mode });
@@ -435,14 +458,19 @@
             />
             <Checkbox
               label="ウィンドウを閉じても常駐する"
-              description="ウィンドウを閉じてもアプリを終了せず、翻訳エンジンだけを終了してメモリを返します。macOS では Dock のアイコンから、Windows では通知領域のアイコンから開き直せます。アプリを終了するには、macOS では Cmd+Q か Dock のメニューの「終了」を、Windows では通知領域のアイコンのメニューの「終了」を使います。"
+              description="ウィンドウを閉じてもアプリを終了せず、翻訳エンジンだけを終了してメモリを返します。macOS では Dock のアイコンから、Windows では通知領域のアイコンから開き直せます。アプリを終了するには、macOS では Option+Cmd+Q か Dock のメニューの「終了」を、Windows では通知領域のアイコンのメニューの「終了」を使います。"
               bind:checked={runInBackground}
             />
             {#if macos && runInBackground}
               <Checkbox
                 label="常駐中は Dock にアイコンを出さない"
-                description="ウィンドウを閉じている間は、Dock にもメニューバーにもアイコンを出しません。開き直すには、Finder か Spotlight からアプリをもう一度開くか、2 回コピーで翻訳します。終了するには、開き直してから Cmd+Q を押します。"
+                description="ウィンドウを閉じている間は、Dock にもメニューバーにもアイコンを出しません。開き直すには、Finder か Spotlight からアプリをもう一度開くか、2 回コピーで翻訳します。終了するには、開き直してから Option+Cmd+Q を押します。"
                 bind:checked={hideDockIcon}
+              />
+              <Checkbox
+                label="Cmd+Q を押したときの注意を表示する"
+                description="Cmd+Q は、Cmd+W と同じくウィンドウを閉じます。そのときに、アプリを終了する方法を知らせます。"
+                bind:checked={cmdQNotice}
               />
             {/if}
           </div>

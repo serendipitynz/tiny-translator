@@ -48,6 +48,9 @@ pub struct Settings {
     /// §5.1). Off by default (2026-12-09 owner decision): without the icon the app can be opened
     /// again only from Finder or Spotlight, or by a double copy.
     pub hide_dock_icon: bool,
+    /// Whether pressing Cmd+Q, which closes the window on macOS, tells how to end the app while
+    /// 常駐 is on (doc-1 §5.1). On by default; the notice's 今後表示しない turns it off.
+    pub cmd_q_notice: bool,
 }
 
 impl Default for Settings {
@@ -63,6 +66,7 @@ impl Default for Settings {
             run_in_background: false,
             double_copy: false,
             hide_dock_icon: false,
+            cmd_q_notice: true,
         }
     }
 }
@@ -198,6 +202,10 @@ fn from_fields(fields: &Map<String, Value>, fallback: &Settings) -> Settings {
             .get("hideDockIcon")
             .and_then(Value::as_bool)
             .unwrap_or(fallback.hide_dock_icon),
+        cmd_q_notice: fields
+            .get("cmdQNotice")
+            .and_then(Value::as_bool)
+            .unwrap_or(fallback.cmd_q_notice),
     }
 }
 
@@ -214,6 +222,7 @@ pub fn to_value(settings: &Settings) -> Value {
         "runInBackground": settings.run_in_background,
         "doubleCopy": settings.double_copy,
         "hideDockIcon": settings.hide_dock_icon,
+        "cmdQNotice": settings.cmd_q_notice,
     })
 }
 
@@ -291,6 +300,7 @@ mod tests {
             run_in_background: true,
             double_copy: true,
             hide_dock_icon: true,
+            cmd_q_notice: false,
         }
     }
 
@@ -369,7 +379,8 @@ mod tests {
         let dir = Dir::new("lenient");
         let text = r#"{"firstLanguage": "en", "secondLanguage": 3, "idleReleaseMinutes": -1,
             "model": 5, "launchClipboard": "no", "untranslatedKeys": ["id", 2],
-            "updateCheck": "off", "runInBackground": 1, "doubleCopy": "yes"}"#;
+            "updateCheck": "off", "runInBackground": 1, "doubleCopy": "yes",
+            "cmdQNotice": 0}"#;
         fs::write(dir.file(), text).unwrap();
         let (settings, state) = load(&dir.file(), 1);
         assert_eq!(state, FileState::Read);

@@ -22,3 +22,20 @@ export function isTranslateShortcut(event: Keys): boolean {
 export function isCopyTranslationShortcut(event: Keys): boolean {
   return isCommand(event) && event.shiftKey && event.key.toLowerCase() === "c";
 }
+
+/**
+ * Whether a key press is Cmd+Q alone, which closes the window on macOS rather than ending the app
+ * (doc-1 §5.1). The caller asks only on macOS: Ctrl+Q means nothing on Windows. Option+Cmd+Q, which
+ * ends the app, belongs to the menu and never reaches here.
+ *
+ * The key is read by its letter, so a Latin layout that puts Q elsewhere still matches. Only when the
+ * key is not a Latin letter — the Japanese IME in kana mode reports something else — is the physical
+ * key asked instead, as macOS's own Cmd shortcuts fall back to the Latin layout there.
+ */
+export function isCloseWindowShortcut(event: Keys & Pick<KeyboardEvent, "altKey" | "code">): boolean {
+  if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+    return false;
+  }
+  const key = event.key.toLowerCase();
+  return key === "q" || (!/^[a-z]$/.test(key) && event.code === "KeyQ");
+}

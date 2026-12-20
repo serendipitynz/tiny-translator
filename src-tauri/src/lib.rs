@@ -12,6 +12,8 @@ mod html;
 mod json;
 mod language;
 mod markdown;
+#[cfg(target_os = "macos")]
+mod menu;
 mod placeholders;
 mod repetition;
 mod settings;
@@ -69,7 +71,7 @@ const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const UPDATE_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // First, so a second launch hands over to the running app before anything else starts.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             launched_again(app);
@@ -81,7 +83,10 @@ pub fn run() {
         )
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .on_window_event(background::on_window_event)
+        .on_window_event(background::on_window_event);
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::on_menu_event);
+    builder
         .setup(|app| {
             #[cfg(target_os = "windows")]
             disable_browser_keys(app);
@@ -122,6 +127,7 @@ pub fn run() {
             history_clear,
             settings_get,
             settings_save,
+            cmd_q_notice_off,
             platform,
             models_list,
             models_catalog,
@@ -583,6 +589,24 @@ fn apply_settings(
     if model_changed {
         engine.reload();
     }
+    if let Some(reason) = write_blocker {
+        return Err(reason);
+    }
+    settings::save(&store.path, &settings).map_err(|err| err.to_string())?;
+    store.lock().1 = FileState::Read;
+    Ok(())
+}
+
+/// Turns off the notice Cmd+Q shows on macOS (doc-1 §5.1), as its 今後表示しない asks, and saves
+/// that alone: the settings screen's draft is not involved, so nothing else it holds is saved with
+/// it. In effect for this launch even when it cannot be saved, as [`settings_save`] is.
+#[tauri::command]
+fn cmd_q_notice_off(store: State<'_, Arc<SettingsStore>>) -> Result<(), String> {
+    let (settings, write_blocker) = {
+        let mut current = store.lock();
+        current.0.cmd_q_notice = false;
+        (current.0.clone(), current.1.write_blocker())
+    };
     if let Some(reason) = write_blocker {
         return Err(reason);
     }
