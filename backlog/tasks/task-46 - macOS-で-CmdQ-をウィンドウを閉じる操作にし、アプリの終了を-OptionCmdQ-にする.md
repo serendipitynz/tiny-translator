@@ -4,7 +4,7 @@ title: macOS で Cmd+Q をウィンドウを閉じる操作にし、アプリの
 status: In Review
 assignee: []
 created_date: '2026-12-20T01:53:37Z'
-updated_date: '2026-12-20T03:42:41Z'
+updated_date: '2026-12-20T03:48:50Z'
 labels: []
 dependencies: []
 references:
@@ -73,4 +73,6 @@ macOS では今、Cmd+Q でアプリが終了し、常駐 (TASK-40) 中の 2 回
 確かめていないこと:
 - #9 (Windows): Windows には手を入れていない (メニューは cfg(target_os = "macos")、Cmd+Q の処理は画面で macOS のときだけ動く) が、Windows では動かしていない。x86_64-pc-windows-msvc の cargo clippy は ring のビルドに C ヘッダが無く通せなかった。オーナーの Windows での確認待ち。
 - 手で押したキー、Dock のメニューを手で開いての「終了」。
+
+PR#40 のレビュー 1 回目 (Codex) の [P2] に対応した: 上のメモで「起きる条件が狭いので手当てしていない」とした件 (設定画面を開いたまま「今後表示しない」を選び、後で設定画面を保存すると true に戻る) は、具体的な再現手順があり反論できないので直した。画面が持つ cmdQNotice の現在値を設定画面に渡し、基準 (saved) と違えば、基準と下書きの cmdQNotice だけをその値に合わせる (followCmdQNotice、テスト付き)。ほかの項目の未保存の編集は残る。実機で、設定画面を開いたまま「今後表示しない」を選ぶと開き直した設定画面のチェックが外れ、別の項目 (起動時のクリップボード翻訳) を変えて保存しても cmdQNotice が false のままだった。pnpm test は 120 件通った。
 <!-- SECTION:NOTES:END -->
