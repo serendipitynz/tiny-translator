@@ -12,6 +12,8 @@ mod html;
 mod json;
 mod language;
 mod markdown;
+#[cfg(target_os = "macos")]
+mod menu;
 mod placeholders;
 mod repetition;
 mod settings;
@@ -69,7 +71,7 @@ const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const UPDATE_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // First, so a second launch hands over to the running app before anything else starts.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             launched_again(app);
@@ -81,7 +83,10 @@ pub fn run() {
         )
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .on_window_event(background::on_window_event)
+        .on_window_event(background::on_window_event);
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::on_menu_event);
+    builder
         .setup(|app| {
             #[cfg(target_os = "windows")]
             disable_browser_keys(app);
