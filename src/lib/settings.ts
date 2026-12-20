@@ -184,6 +184,24 @@ export function sameSettings(a: Settings, b: Settings): boolean {
   );
 }
 
+/**
+ * Brings the settings screen's saved baseline and its draft to the Cmd+Q notice setting in effect. The
+ * notice's 今後表示しない turns the setting off while the screen may be open; without this, saving the
+ * screen for any other change would write its stale value back. Only this field moves, so the other
+ * unsaved edits stay. A draft the user had already changed holds the new value anyway, the field being
+ * a yes or no that moved away from the baseline.
+ */
+export function followCmdQNotice(
+  saved: Settings,
+  draft: boolean,
+  inEffect: boolean,
+): { saved: Settings; draft: boolean } {
+  if (saved.cmdQNotice === inEffect) {
+    return { saved, draft };
+  }
+  return { saved: { ...saved, cmdQNotice: inEffect }, draft: inEffect };
+}
+
 /** Why the settings cannot be saved as they stand, or null when they can. */
 export function saveBlocker(settings: Settings): string | null {
   if (settings.firstLanguage === settings.secondLanguage) {

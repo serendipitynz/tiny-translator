@@ -524,6 +524,7 @@
 {#if settingsOpen}
   <SettingsModal
     onsaved={(saved) => (settings = saved)}
+    cmdQNoticeInEffect={settings?.cmdQNotice ?? null}
     onclose={() => {
       settingsOpen = false;
       // The settings screen can fetch a model too.
