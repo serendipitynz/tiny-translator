@@ -17,6 +17,7 @@ mod menu;
 mod placeholders;
 mod repetition;
 mod settings;
+mod settings_window;
 mod strings;
 mod tags;
 mod translate;
@@ -43,7 +44,7 @@ use tauri_plugin_window_state::StateFlags;
 use translate::Translator;
 use update::{Phase, Updates};
 
-/// The label tauri.conf.json gives the one window.
+/// The label tauri.conf.json gives the main window.
 const MAIN_WINDOW: &str = "main";
 
 /// Carries every change of the translation engine's state to the screen, as [`status_payload`].
@@ -58,6 +59,11 @@ const DOUBLE_COPY_EVENT: &str = "double-copy";
 
 /// Carries every change of the update's phase to the screen, as [`update::payload`].
 const UPDATE_STATE_EVENT: &str = "update-state";
+
+/// Carries the settings in effect to every window whenever they change, as `settings::to_value`
+/// gives them: the main window translates with them, and the settings window follows the Cmd+Q
+/// notice's 今後表示しない (doc-1 §5.1).
+const SETTINGS_CHANGED_EVENT: &str = "settings-changed";
 
 /// How long asking for a newer version may take. Without network the request fails at once; this
 /// bounds a network that takes the request and never answers.
@@ -83,13 +89,18 @@ pub fn run() {
         )
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .on_window_event(background::on_window_event);
+        .on_window_event(|window, event| {
+            background::on_window_event(window, event);
+            settings_window::on_window_event(window, event);
+        });
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::build).on_menu_event(menu::on_menu_event);
     builder
         .setup(|app| {
             #[cfg(target_os = "windows")]
-            disable_browser_keys(app);
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                disable_browser_keys(&window);
+            }
             let data_dir = app.path().app_data_dir()?;
             fs::create_dir_all(&data_dir)?;
             let settings = Arc::new(SettingsStore::load(&data_dir));
@@ -127,6 +138,7 @@ pub fn run() {
             history_clear,
             settings_get,
             settings_save,
+            settings_open,
             cmd_q_notice_off,
             platform,
             models_list,
@@ -159,13 +171,10 @@ pub fn run() {
 /// none of these exist in WKWebView. Editing keys stay. The keys are not listed and stopped one by
 /// one in the screen's keydown, because WebView2 documents its set as open-ended.
 #[cfg(target_os = "windows")]
-fn disable_browser_keys(app: &tauri::App) {
+fn disable_browser_keys(window: &tauri::WebviewWindow) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
     use windows_core::Interface;
 
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
-        return;
-    };
     let result = window.with_webview(|webview| {
         // SAFETY: the controller is this window's own, and `with_webview` runs this on the main
         // thread, where WebView2 has to be called.
@@ -182,7 +191,10 @@ fn disable_browser_keys(app: &tauri::App) {
         }
     });
     if let Err(err) = result {
-        eprintln!("could not reach the main webview to turn off its browser keys: {err}");
+        eprintln!(
+            "could not reach the {} webview to turn off its browser keys: {err}",
+            window.label()
+        );
     }
 }
 
@@ -199,6 +211,7 @@ fn bring_up(app: &AppHandle) {
         if !window.is_visible().unwrap_or(true) {
             app.state::<Engine>().start();
             background::return_to_dock(app);
+            settings_window::show_with_main(app);
         }
         let _ = window.unminimize();
         let _ = window.show();
@@ -207,13 +220,13 @@ fn bring_up(app: &AppHandle) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn focus(window: &tauri::WebviewWindow) {
+pub(crate) fn focus(window: &tauri::WebviewWindow) {
     let _ = window.set_focus();
 }
 
 /// Not `set_focus`, which presses Alt in the app in front (foreground.rs).
 #[cfg(target_os = "windows")]
-fn focus(window: &tauri::WebviewWindow) {
+pub(crate) fn focus(window: &tauri::WebviewWindow) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
@@ -227,10 +240,10 @@ struct DoubleCopyHost(AppHandle);
 
 impl double_copy::Host for DoubleCopyHost {
     fn app_in_front(&self) -> bool {
-        self.0
-            .get_webview_window(MAIN_WINDOW)
-            .and_then(|window| window.is_focused().ok())
-            .unwrap_or(false)
+        [MAIN_WINDOW, settings_window::SETTINGS_WINDOW]
+            .into_iter()
+            .filter_map(|label| self.0.get_webview_window(label))
+            .any(|window| window.is_focused().unwrap_or(false))
     }
 
     fn double_copied(&self) {
@@ -564,11 +577,19 @@ fn settings_save(
     let settings = settings::from_value(&settings)?;
     let run_in_background = settings.run_in_background;
     let double_copy = settings.double_copy;
+    let _ = app.emit(SETTINGS_CHANGED_EVENT, settings::to_value(&settings));
     let applied = apply_settings(&store, &engine, settings);
     // Whether or not they were saved, the settings are in effect.
     background::show_tray(&app, run_in_background);
     watch_double_copies(&app, double_copy);
     applied
+}
+
+/// Opens the settings window, or brings the one already open to the front (doc-1 §8.5). Async, so
+/// it runs off the main thread: building a window from a synchronous command deadlocks on Windows.
+#[tauri::command]
+async fn settings_open(app: AppHandle) -> Result<(), String> {
+    settings_window::open(&app).map_err(|err| err.to_string())
 }
 
 /// [`settings_save`] once the screen's value is read.
@@ -601,12 +622,13 @@ fn apply_settings(
 /// that alone: the settings screen's draft is not involved, so nothing else it holds is saved with
 /// it. In effect for this launch even when it cannot be saved, as [`settings_save`] is.
 #[tauri::command]
-fn cmd_q_notice_off(store: State<'_, Arc<SettingsStore>>) -> Result<(), String> {
+fn cmd_q_notice_off(app: AppHandle, store: State<'_, Arc<SettingsStore>>) -> Result<(), String> {
     let (settings, write_blocker) = {
         let mut current = store.lock();
         current.0.cmd_q_notice = false;
         (current.0.clone(), current.1.write_blocker())
     };
+    let _ = app.emit(SETTINGS_CHANGED_EVENT, settings::to_value(&settings));
     if let Some(reason) = write_blocker {
         return Err(reason);
     }

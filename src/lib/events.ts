@@ -1,5 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
 
+/** The label tauri.conf.json gives the main window. */
+export const MAIN_WINDOW = "main";
+
 /**
  * Calls `handle` with the payload of every `event` from Rust until the returned function is called.
  * Callable from `onMount`, which cannot await: a stop that comes before `listen` resolves still stops.

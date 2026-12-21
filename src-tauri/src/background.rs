@@ -33,6 +33,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if let Err(err) = window.hide() {
         eprintln!("could not hide the window: {err}");
     }
+    crate::settings_window::hide_with_main(app);
     if settings.hide_dock_icon {
         leave_dock(app);
     }
