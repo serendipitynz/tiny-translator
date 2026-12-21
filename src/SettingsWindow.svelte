@@ -641,7 +641,7 @@
 
 {#if fetchOpen}
   <ModelFetchModal
-    bind:running={fetching}
+    onrunning={(running) => (fetching = running)}
     onfetched={() => {
       fetchOpen = false;
       void readModels();

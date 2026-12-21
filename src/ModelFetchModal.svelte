@@ -26,11 +26,14 @@
     onclose: () => void;
     /** Tells the result of an operation done here (snz-design doc-9 §6.5). */
     notify: (words: string) => void;
-    /** Whether a fetch is running, for a caller that would otherwise go away from under it. */
-    running?: boolean;
+    /**
+     * Told whether a fetch is running, for a caller that would otherwise go away from under it. Called as
+     * the fetch starts and ends, before onfetched, so the caller already knows when it removes the modal.
+     */
+    onrunning?: (running: boolean) => void;
   }
 
-  let { onfetched, onclose, notify, running: runningOut = $bindable(false) }: Props = $props();
+  let { onfetched, onclose, notify, onrunning }: Props = $props();
 
   let catalog = $state<Catalog | null>(null);
   let loadFailure = $state<string | null>(null);
@@ -38,9 +41,6 @@
   let agreed = $state(false);
   /** The model being fetched and how far it has got; null while nothing is fetched. */
   let running = $state<{ model: CatalogModel; progress: FetchProgress } | null>(null);
-  $effect(() => {
-    runningOut = running !== null;
-  });
   let failure = $state<string | null>(null);
 
   async function reload() {
@@ -79,6 +79,7 @@
     const model = chosen;
     failure = null;
     running = { model, progress: { phase: "fetching", bytes: model.partial } };
+    onrunning?.(true);
     let outcome: "done" | "cancelled";
     try {
       outcome = await fetchModel(model.name, (progress) => {
@@ -88,12 +89,14 @@
       });
     } catch (error) {
       running = null;
+      onrunning?.(false);
       failure = `モデルを入手できませんでした: ${error}`;
       announce(failure);
       await reload();
       return;
     }
     running = null;
+    onrunning?.(false);
     if (outcome === "cancelled") {
       announce("入手を停止しました。次に入手するときは続きから取得します");
       await reload();
