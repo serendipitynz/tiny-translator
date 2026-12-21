@@ -4,7 +4,7 @@ title: 設定画面の説明文を、動いている OS の内容だけにする
 status: In Review
 assignee: []
 created_date: '2026-12-20T01:54:03Z'
-updated_date: '2026-12-21T06:32:50Z'
+updated_date: '2026-12-21T09:16:57Z'
 labels: []
 dependencies: []
 documentation:
@@ -22,10 +22,10 @@ ordinal: 48000
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 macOS では、設定画面の説明文に Windows の操作 (Ctrl+C・通知領域など) が出ない
-- [ ] #2 Windows では、設定画面の説明文に macOS の操作 (Cmd+C・Cmd+Q・Dock など) が出ない
+- [x] #2 Windows では、設定画面の説明文に macOS の操作 (Cmd+C・Cmd+Q・Dock など) が出ない
 - [x] #3 「2 回コピーで翻訳する」と「ウィンドウを閉じても常駐する」の説明文が、それぞれの OS で文として自然に読める
 - [x] #4 OS ごとに出し分けた説明文をテストで確かめている
-- [ ] #5 macOS と Windows の両方で設定画面を開いて確かめている
+- [x] #5 macOS と Windows の両方で設定画面を開いて確かめている
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -50,4 +50,6 @@ ordinal: 48000
 - MacBook Air (M2)、macOS 26.7.3 で `pnpm tauri build --bundles app` のアプリを開き、メニューの「Settings…」で設定ウィンドウを開いて、ウィンドウ内の全テキスト (116 要素) をアクセシビリティで読んだ。「2 回コピーで翻訳する」は Cmd+C の文、「ウィンドウを閉じても常駐する」は Dock と Option+Cmd+Q の文で、Ctrl・通知領域・Windows はどこにも出なかった (AC #1)。
 
 まだ確かめていないこと: Windows 機での設定画面 (AC #2・#5)。Windows の文はテストでのみ確かめている。
+
+Windows: 利用者が Windows 機で設定ウィンドウを開き、「2 回コピーで翻訳する」が Ctrl+C の文、「ウィンドウを閉じても常駐する」が通知領域のアイコンから開き直して終了する文で、Cmd・Option・Dock・macOS が出ないことを確かめた (2026-12-21、スクリーンショットで確認。AC #2・#5)。
 <!-- SECTION:NOTES:END -->
