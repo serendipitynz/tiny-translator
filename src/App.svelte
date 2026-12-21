@@ -24,9 +24,22 @@
   import { settingsIndicator } from "./lib/indicator";
   import CmdQNoticeModal from "./CmdQNoticeModal.svelte";
   import HistoryModal from "./HistoryModal.svelte";
-  import { listModels, loadSettings, platform, priorities, type Settings, turnOffCmdQNotice } from "./lib/settings";
+  import {
+    listModels,
+    loadSettings,
+    onOpenSettings,
+    platform,
+    priorities,
+    type Settings,
+    turnOffCmdQNotice,
+  } from "./lib/settings";
   import SettingsModal from "./SettingsModal.svelte";
-  import { isCloseWindowShortcut, isCopyTranslationShortcut, isTranslateShortcut } from "./lib/shortcuts";
+  import {
+    isCloseWindowShortcut,
+    isCopyTranslationShortcut,
+    isOpenSettingsShortcut,
+    isTranslateShortcut,
+  } from "./lib/shortcuts";
   import {
     DEFAULT_UNTRANSLATED_KEYS,
     detectFormat,
@@ -264,20 +277,29 @@
       checkUpdateQuietly();
     });
     const stopCopies = onDoubleCopy(translateDoubleCopy);
-    // Captured, so Cmd+Q is seen before a modal, which keeps every key from the screen behind it: Cmd+W,
-    // a menu item, closes the window over a modal too.
+    const stopSettings = onOpenSettings(openSettings);
+    // Captured, so Cmd+Q and Ctrl+, are seen before a modal, which keeps every key from the screen
+    // behind it: Cmd+W and Cmd+, are menu items, which act over a modal too.
     window.addEventListener("keydown", onCloseWindowKey, { capture: true });
+    window.addEventListener("keydown", onOpenSettingsKey, { capture: true });
     return () => {
       stopLaunches();
       stopCopies();
+      stopSettings();
       window.removeEventListener("keydown", onCloseWindowKey, { capture: true });
+      window.removeEventListener("keydown", onOpenSettingsKey, { capture: true });
     };
   });
 
   /** Only macOS gives Cmd+Q to the window (doc-1 §5.1); false until the OS is read. */
   let macos = false;
+  /** Off macOS the screen takes Ctrl+, itself, having no menu to take it (doc-1 §8.1); false until the OS is read. */
+  let windows = false;
   platform().then(
-    (os) => (macos = os === "macos"),
+    (os) => {
+      macos = os === "macos";
+      windows = os === "windows";
+    },
     () => {},
   );
 
@@ -416,6 +438,25 @@
 
   let settingsOpen = $state(false);
 
+  // doc-1 §8.5. One already open stays the one, its draft untouched. Over 翻訳履歴 it opens on top, as
+  // the menu's Settings… would. Not under the Cmd+Q notice, which would stay in front while the
+  // settings screen took the focus behind it; the window is closing then anyway.
+  function openSettings() {
+    if (cmdQNoticeOpen) {
+      return;
+    }
+    settingsOpen = true;
+  }
+
+  function onOpenSettingsKey(event: KeyboardEvent) {
+    if (!windows || !isOpenSettingsShortcut(event)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    openSettings();
+  }
+
   /**
    * Whether the models directory holds no GGUF, so the settings button is marked (doc-1 §10.4);
    * false once it has one, or when it could not be read (translating then says why).
@@ -498,7 +539,7 @@
   <div class="actions">
     <div class="tools">
       <IconButton icon="history" label="翻訳履歴" onpress={() => (historyOpen = true)} />
-      <IconButton icon="settings" label="設定" {indicator} onpress={() => (settingsOpen = true)} />
+      <IconButton icon="settings" label="設定" {indicator} onpress={openSettings} />
     </div>
     {#if failure !== null}
       <p class="failure">{failure}</p>

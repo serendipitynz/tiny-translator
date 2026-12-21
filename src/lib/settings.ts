@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EngineState } from "./engine";
+import { listenWhileMounted } from "./events";
 import { DEFAULT_PRIORITIES, isListedLanguage, type Priorities } from "./languages";
 import type { SelectOption } from "./ui/Select.svelte";
 
@@ -64,6 +65,14 @@ export function turnOffCmdQNotice(): Promise<void> {
 /** The OS the app runs on, as Rust's `std::env::consts::OS` names it ("macos", "windows"). */
 export function platform(): Promise<string> {
   return invoke<string>("platform");
+}
+
+/**
+ * Calls `onOpen` whenever the macOS menu's Settings… is chosen (doc-1 §8.5), the window already
+ * brought to the front. Returns the function that stops listening.
+ */
+export function onOpenSettings(onOpen: () => void): () => void {
+  return listenWhileMounted<null>("open-settings", () => onOpen());
 }
 
 export interface ModelFile {

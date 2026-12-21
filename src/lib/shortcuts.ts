@@ -39,3 +39,18 @@ export function isCloseWindowShortcut(event: Keys & Pick<KeyboardEvent, "altKey"
   const key = event.key.toLowerCase();
   return key === "q" || (!/^[a-z]$/.test(key) && event.code === "KeyQ");
 }
+
+/**
+ * Whether a key press is Ctrl+, alone, which opens the settings screen on Windows (doc-1 §8.1). The
+ * caller asks only off macOS, where Cmd+, belongs to the menu's Settings… and reaches the menu only
+ * when the screen leaves it alone.
+ *
+ * Read as Cmd+Q is: by the character, else by the physical key when an IME reports no character.
+ * Not while an IME is composing, which a jump to another screen would cut short.
+ */
+export function isOpenSettingsShortcut(event: Keys & Pick<KeyboardEvent, "altKey" | "code">): boolean {
+  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) {
+    return false;
+  }
+  return event.key === "," || (!/^[\x20-\x7e]$/.test(event.key) && event.code === "Comma");
+}

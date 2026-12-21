@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isCloseWindowShortcut, isCopyTranslationShortcut, isTranslateShortcut } from "./shortcuts";
+import {
+  isCloseWindowShortcut,
+  isCopyTranslationShortcut,
+  isOpenSettingsShortcut,
+  isTranslateShortcut,
+} from "./shortcuts";
 
 type Keys = Parameters<typeof isTranslateShortcut>[0];
 
@@ -75,5 +80,34 @@ describe("isCloseWindowShortcut", () => {
     expect(press("q", { metaKey: true, altKey: true })).toBe(false);
     expect(press("q", { ctrlKey: true })).toBe(false);
     expect(press("q", {})).toBe(false);
+  });
+});
+
+describe("isOpenSettingsShortcut", () => {
+  const press = (
+    key: string,
+    { altKey = false, code = "Comma", ...rest }: Partial<Keys> & { altKey?: boolean; code?: string },
+  ) => isOpenSettingsShortcut({ ...keys(key, rest), altKey, code });
+
+  it("takes Ctrl+,", () => {
+    expect(press(",", { ctrlKey: true })).toBe(true);
+  });
+
+  it("takes Ctrl+, where the comma sits elsewhere, and not another character on the comma key", () => {
+    expect(press(",", { ctrlKey: true, code: "KeyM" })).toBe(true);
+    expect(press(";", { ctrlKey: true })).toBe(false);
+  });
+
+  it("takes the comma key while an IME reports no character, but not while it is composing", () => {
+    expect(press("Process", { ctrlKey: true, keyCode: 229 })).toBe(true);
+    expect(press("、", { ctrlKey: true })).toBe(true);
+    expect(press("Process", { ctrlKey: true, keyCode: 229, isComposing: true })).toBe(false);
+  });
+
+  it("leaves Cmd+, to the menu, and Ctrl+Shift+, Ctrl+Alt+, and a plain comma alone", () => {
+    expect(press(",", { metaKey: true })).toBe(false);
+    expect(press("<", { ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(press(",", { ctrlKey: true, altKey: true })).toBe(false);
+    expect(press(",", {})).toBe(false);
   });
 });
