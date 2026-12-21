@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
+  import { followAppearance } from "./lib/appearance";
   import { clearBlocker, copyBlocker, stopBlocker, swapBlocker, translateBlocker } from "./lib/blockers";
   import {
     AUTO,
@@ -28,12 +29,15 @@
     listModels,
     loadSettings,
     onOpenSettings,
+    onSettingsChanged,
+    onSettingsClosed,
+    onSettingsSaved,
+    openSettingsWindow,
     platform,
     priorities,
     type Settings,
     turnOffCmdQNotice,
   } from "./lib/settings";
-  import SettingsModal from "./SettingsModal.svelte";
   import {
     isCloseWindowShortcut,
     isCopyTranslationShortcut,
@@ -278,6 +282,12 @@
     });
     const stopCopies = onDoubleCopy(translateDoubleCopy);
     const stopSettings = onOpenSettings(openSettings);
+    // doc-1 §8.5: the settings window saves through Rust, which tells every window what is in effect.
+    const stopSettingsChanges = onSettingsChanged((changed) => (settings = changed));
+    const stopSaves = onSettingsSaved(() => toast.show("設定を保存しました"));
+    // The settings window can fetch a model too.
+    const stopSettingsClosed = onSettingsClosed(() => void checkModels());
+    const stopAppearance = followAppearance();
     // Captured, so Cmd+Q and Ctrl+, are seen before a modal, which keeps every key from the screen
     // behind it: Cmd+W and Cmd+, are menu items, which act over a modal too.
     window.addEventListener("keydown", onCloseWindowKey, { capture: true });
@@ -286,6 +296,10 @@
       stopLaunches();
       stopCopies();
       stopSettings();
+      stopSettingsChanges();
+      stopSaves();
+      stopSettingsClosed();
+      stopAppearance();
       window.removeEventListener("keydown", onCloseWindowKey, { capture: true });
       window.removeEventListener("keydown", onOpenSettingsKey, { capture: true });
     };
@@ -436,16 +450,17 @@
     announce(stopped ? "翻訳を停止して、翻訳履歴から戻しました" : "翻訳履歴から戻しました");
   }
 
-  let settingsOpen = $state(false);
-
-  // doc-1 §8.5. One already open stays the one, its draft untouched. Over 翻訳履歴 it opens on top, as
-  // the menu's Settings… would. Not under the Cmd+Q notice, which would stay in front while the
-  // settings screen took the focus behind it; the window is closing then anyway.
+  // doc-1 §8.5: in a window of its own, one at a time; one already open comes to the front, its draft
+  // untouched. Not under the Cmd+Q notice, which would be left behind the settings window while the
+  // window it belongs to is closing anyway.
   function openSettings() {
     if (cmdQNoticeOpen) {
       return;
     }
-    settingsOpen = true;
+    openSettingsWindow().catch((error) => {
+      failure = `設定を開けませんでした: ${error}`;
+      announce(failure);
+    });
   }
 
   function onOpenSettingsKey(event: KeyboardEvent) {
@@ -560,19 +575,6 @@
 
 {#if historyOpen}
   <HistoryModal onpick={pickFromHistory} onclose={() => (historyOpen = false)} notify={(words) => toast.show(words)} />
-{/if}
-
-{#if settingsOpen}
-  <SettingsModal
-    onsaved={(saved) => (settings = saved)}
-    cmdQNoticeInEffect={settings?.cmdQNotice ?? null}
-    onclose={() => {
-      settingsOpen = false;
-      // The settings screen can fetch a model too.
-      void checkModels();
-    }}
-    notify={(words) => toast.show(words)}
-  />
 {/if}
 
 {#if cmdQNoticeOpen}

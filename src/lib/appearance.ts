@@ -1,3 +1,5 @@
+import { emitTo } from "@tauri-apps/api/event";
+import { listenWhileMounted, MAIN_WINDOW } from "./events";
 import type { SelectOption } from "./ui/Select.svelte";
 
 // The two colour axes (snz-design doc-7 §4.1, doc-1 §8.3), under the keys and values the script in
@@ -91,6 +93,22 @@ declare global {
 /** Draws `appearance` now, whether or not it could be stored (doc-7 §5.3). */
 export function applyAppearance(appearance: Appearance): void {
   window.tinyColorScheme?.choose(appearance.family, appearance.mode);
+}
+
+const APPEARANCE_CHANGED_EVENT = "appearance-changed";
+
+/**
+ * Has the main window draw `appearance` too, as the settings window does on a save (doc-1 §8.3).
+ * Told rather than left to localStorage's `storage` event, which never fires when the choice could
+ * not be stored, though the choice is still drawn for this launch (doc-7 §5.3).
+ */
+export function tellAppearanceChanged(appearance: Appearance): Promise<void> {
+  return emitTo(MAIN_WINDOW, APPEARANCE_CHANGED_EVENT, appearance);
+}
+
+/** Draws every appearance the settings window chose, until the returned function is called. */
+export function followAppearance(): () => void {
+  return listenWhileMounted<Appearance>(APPEARANCE_CHANGED_EVENT, applyAppearance);
 }
 
 const labelOf = (options: readonly SelectOption[], value: string) =>

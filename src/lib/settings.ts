@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import { emitTo } from "@tauri-apps/api/event";
 import type { EngineState } from "./engine";
-import { listenWhileMounted } from "./events";
+import { listenWhileMounted, MAIN_WINDOW } from "./events";
 import { DEFAULT_PRIORITIES, isListedLanguage, type Priorities } from "./languages";
 import type { SelectOption } from "./ui/Select.svelte";
 
@@ -73,6 +74,39 @@ export function platform(): Promise<string> {
  */
 export function onOpenSettings(onOpen: () => void): () => void {
   return listenWhileMounted<null>("open-settings", () => onOpen());
+}
+
+/** The label `src-tauri/src/settings_window.rs` gives the settings window (doc-1 §8.5). */
+export const SETTINGS_WINDOW = "settings";
+
+const SETTINGS_SAVED_EVENT = "settings-saved";
+
+/** Opens the settings window, or brings the one already open to the front. */
+export function openSettingsWindow(): Promise<void> {
+  return invoke("settings_open");
+}
+
+/**
+ * Calls `onChange` with the settings in effect whenever any window changes them: a save in the
+ * settings window, or the Cmd+Q notice's 今後表示しない (doc-1 §5.1). Returns the function that stops
+ * listening.
+ */
+export function onSettingsChanged(onChange: (settings: Settings) => void): () => void {
+  return listenWhileMounted<Settings>("settings-changed", onChange);
+}
+
+/** Tells the main window the settings window saved and is closing, so it says so (doc-1 §8.5). */
+export function tellSettingsSaved(): Promise<void> {
+  return emitTo(MAIN_WINDOW, SETTINGS_SAVED_EVENT);
+}
+
+export function onSettingsSaved(onSaved: () => void): () => void {
+  return listenWhileMounted<null>(SETTINGS_SAVED_EVENT, () => onSaved());
+}
+
+/** Calls `onClosed` whenever the settings window has gone, however it was closed. */
+export function onSettingsClosed(onClosed: () => void): () => void {
+  return listenWhileMounted<null>("settings-closed", () => onClosed());
 }
 
 export interface ModelFile {
