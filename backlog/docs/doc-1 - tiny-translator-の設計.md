@@ -3,7 +3,7 @@ id: doc-1
 title: tiny-translator の設計
 type: specification
 created_date: '2026-11-05T19:39:00Z'
-updated_date: '2026-12-21T03:03:48Z'
+updated_date: '2026-12-21T06:32:28Z'
 ---
 # tiny-translator 設計
 
@@ -1132,6 +1132,19 @@ Windows では、利用者が Windows 機で `pnpm tauri dev` を起動し、常
 - 常駐を無効にし、設定ウィンドウを開いたままメイン画面を閉じると、アプリと llama-server が終了した。
 - 設定ウィンドウで F5 や Ctrl+R を押しても、再読み込みされなかった。
 - 設定ウィンドウを動かして大きさを変えると、閉じて開き直しても同じ位置と大きさで開いた。
+
+#### 説明文を動いている OS の内容だけにする (TASK-48)
+
+「起動と終了」の「2 回コピーで翻訳する」と「ウィンドウを閉じても常駐する」の説明文は、macOS と Windows の操作を 1 つの文に並べていたが、
+動いている OS の内容だけを出すようにした (2026-12-20 オーナー要望)。利用者が使っているのはどちらか一方で、もう一方の説明は読む手間を増やすだけだからである。
+
+- macOS では、2 回コピーは Cmd+C、常駐は「Dock のアイコンから開き直せる」「Option+Cmd+Q か Dock のメニューの「終了」で終了する」(§5.1、TASK-46) と書く。
+- Windows では、2 回コピーは Ctrl+C、常駐は「通知領域のアイコンから開き直せる」「通知領域のアイコンのメニューの「終了」で終了する」と書く。macOS 以外はこちらを出す。
+- 文は `src/lib/startup-descriptions.ts` の `startupDescriptions` が返し、OS は Dock にアイコンを出さない常駐 (TASK-44) と同じ `platform` コマンドで読む。
+  OS を読み終えてから設定の項目を描く。設定の読み込みのほうが先に終わったときに、macOS で Windows の文が一瞬出ないようにするためである。
+
+§5.1 の確認と同じ MacBook Air (M2)、macOS 26.7.3 で、TASK-48 の変更を `pnpm tauri build --bundles app` でビルドし、設定ウィンドウの文をアクセシビリティで読んだ (2026-12-21)。
+「2 回コピーで翻訳する」は Cmd+C の文、「ウィンドウを閉じても常駐する」は Dock と Option+Cmd+Q の文で、設定ウィンドウのどの文にも Ctrl・通知領域・Windows は出なかった。
 
 ## 9. 翻訳履歴
 
