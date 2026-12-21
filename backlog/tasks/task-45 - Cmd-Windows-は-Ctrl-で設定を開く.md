@@ -1,10 +1,10 @@
 ---
 id: TASK-45
 title: Cmd+, (Windows は Ctrl+,) で設定を開く
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-20T01:53:25Z'
-updated_date: '2026-12-21T01:18:48Z'
+updated_date: '2026-12-21T02:22:27Z'
 labels: []
 dependencies: []
 documentation:
