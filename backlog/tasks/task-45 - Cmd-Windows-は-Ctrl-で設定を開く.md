@@ -4,7 +4,7 @@ title: Cmd+, (Windows は Ctrl+,) で設定を開く
 status: In Review
 assignee: []
 created_date: '2026-12-20T01:53:25Z'
-updated_date: '2026-12-21T01:09:52Z'
+updated_date: '2026-12-21T01:18:48Z'
 labels: []
 dependencies: []
 documentation:
@@ -21,7 +21,7 @@ ordinal: 45000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 macOS では Cmd+, で、Windows では Ctrl+, で設定画面が開く
+- [x] #1 macOS では Cmd+, で、Windows では Ctrl+, で設定画面が開く
 - [x] #2 原文・訳文の入力欄にフォーカスがあるときも同じショートカットで開き、入力欄の内容は変わらない
 - [x] #3 設定画面が既に開いているときに押しても 2 つ目は開かず、開いている設定画面が前面に出る
 - [x] #4 macOS ではアプリのメニューに「設定…」があり、ショートカットとして Cmd+, が表示される
@@ -56,4 +56,10 @@ macOS はアプリのメニューに「Settings…」(Cmd+,) を足し、Windows
 - pnpm test (124 件)、pnpm lint、pnpm check、biome check、cargo clippy --all-targets、cargo fmt --check、cargo test (270 件) が通った。
 
 AC#1 は Windows の Ctrl+, を実機で確かめていないので未チェック (判定は shortcuts.test.ts の単体テストだけ)。手で押したキーも確かめていない。
+
+Windows の確認 (2026-12-21、利用者が Windows 機で pnpm tauri dev を起動し、Ctrl+, を手で押した):
+- AC#1: 原文欄に文を入れて Ctrl+, で設定画面が開き、閉じた後の原文は変わらなかった (AC#2 も Windows で成り立った)。
+- IME の変換中は開かず、確定後に開いた。
+- AC#3: 開いたまま押しても 2 つ目は開かず、翻訳しないキーの書き換えも残った。
+- 翻訳履歴の上に開き、Escape で翻訳履歴に戻った。訳文欄や余白にフォーカスがあるときも開いた。
 <!-- SECTION:NOTES:END -->
