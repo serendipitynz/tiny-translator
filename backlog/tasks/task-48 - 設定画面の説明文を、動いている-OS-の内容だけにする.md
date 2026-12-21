@@ -1,10 +1,10 @@
 ---
 id: TASK-48
 title: 設定画面の説明文を、動いている OS の内容だけにする
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-20T01:54:03Z'
-updated_date: '2026-12-21T09:16:57Z'
+updated_date: '2026-12-21T09:17:39Z'
 labels: []
 dependencies: []
 documentation:
