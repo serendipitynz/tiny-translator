@@ -1,6 +1,6 @@
 [package]
 name = "tiny-translator"
-version = "0.3.0"
+version = "0.4.0"
 description = "A small desktop translator that runs PLaMo 3 Translate locally"
 authors = ["Takuya Otani"]
 license = "MIT"
