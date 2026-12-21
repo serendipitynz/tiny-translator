@@ -1,5 +1,5 @@
 //! The macOS menu bar: Tauri's default menu, with Quit moved from Cmd+Q to Option+Cmd+Q (doc-1
-//! §5.1, TASK-46). Cmd+Q is left to no menu item, so it reaches the screen, which closes the window as
+//! §5.1, TASK-46) and Settings… on Cmd+, (doc-1 §8.5, TASK-45). Cmd+Q is left to no menu item, so it reaches the screen, which closes the window as
 //! Cmd+W does. The Dock menu's Quit arrives as an Apple event rather than through this menu, so it
 //! still ends the app at once.
 //!
@@ -13,9 +13,13 @@ use tauri::menu::{
     AboutMetadata, HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
     WINDOW_SUBMENU_ID,
 };
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Emitter, Runtime};
 
 const QUIT: &str = "quit";
+const SETTINGS: &str = "settings";
+
+/// Asks the screen to open the settings screen, the one already open counting as opened.
+const OPEN_SETTINGS_EVENT: &str = "open-settings";
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let package = app.package_info();
@@ -40,6 +44,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         true,
         Some("Option+Cmd+Q"),
     )?;
+    // In English like the rest of the menu (2026-12-21 owner decision), as macOS's own apps name it.
+    let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("Cmd+,"))?;
     Menu::with_items(
         app,
         &[
@@ -49,6 +55,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 true,
                 &[
                     &PredefinedMenuItem::about(app, None, Some(about))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &settings,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::services(app, None)?,
                     &PredefinedMenuItem::separator(app)?,
@@ -102,9 +110,14 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     )
 }
 
-/// Ends the app whatever 常駐 is set to; `RunEvent::Exit` then ends the engine (doc-1 §5).
-pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+/// Quit ends the app whatever 常駐 is set to; `RunEvent::Exit` then ends the engine (doc-1 §5).
+/// Settings… brings the window up first, as reopening does: the menu stays in reach while 常駐 hides
+/// the window with the Dock's icon kept.
+pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     if event.id() == QUIT {
         app.exit(0);
+    } else if event.id() == SETTINGS {
+        crate::bring_up(app);
+        let _ = app.emit(OPEN_SETTINGS_EVENT, ());
     }
 }
