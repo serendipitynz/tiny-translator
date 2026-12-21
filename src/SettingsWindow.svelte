@@ -42,6 +42,7 @@
     tellSettingsSaved,
   } from "./lib/settings";
   import { isCloseWindowShortcut } from "./lib/shortcuts";
+  import { startupDescriptions } from "./lib/startup-descriptions";
   import { announce } from "./lib/ui/announce";
   import Button from "./lib/ui/Button.svelte";
   import Checkbox from "./lib/ui/Checkbox.svelte";
@@ -81,6 +82,19 @@
   let doubleCopy = $state(false);
   let hideDockIcon = $state(false);
   let cmdQNotice = $state(true);
+
+  /**
+   * Only macOS has a Dock to take the icon out of while 常駐 hides the window, and a Cmd+Q that closes
+   * the window (doc-1 §5.1).
+   */
+  let macos = $state(false);
+  // Awaited before the form is drawn, so macOS never shows the Windows descriptions while the OS is
+  // still being read (TASK-48).
+  const osRead = platform().then(
+    (os) => (macos = os === "macos"),
+    () => {},
+  );
+  let descriptions = $derived(startupDescriptions(macos));
 
   /** Follows the Cmd+Q notice's 今後表示しない, chosen in the main window while this one is open (doc-1 §5.1). */
   function followSettings(inEffect: Settings) {
@@ -137,7 +151,7 @@
 
   async function load() {
     try {
-      const loaded = await loadSettings();
+      const [loaded] = await Promise.all([loadSettings(), osRead]);
       storedLanguages = loaded.settings;
       // Seeded with the priorities translations actually use, so the selectors never show a code they lack.
       const used = priorities(loaded.settings);
@@ -185,16 +199,6 @@
   let fetching = $state(false);
   let licenceOpen = $state(false);
   let toast: Toast;
-
-  /**
-   * Only macOS has a Dock to take the icon out of while 常駐 hides the window, and a Cmd+Q that closes
-   * the window (doc-1 §5.1).
-   */
-  let macos = $state(false);
-  platform().then(
-    (os) => (macos = os === "macos"),
-    () => {},
-  );
 
   /** The running version, so the user can tell an update arrived; null until it is read. */
   let version = $state<string | null>(null);
@@ -531,12 +535,12 @@
               />
               <Checkbox
                 label="2 回コピーで翻訳する"
-                description="ほかのアプリで文を選んで、macOS では Cmd+C を、Windows では Ctrl+C を素早く 2 回押すと、ウィンドウを前面に出してその文を原文に入れて翻訳します。ウィンドウを閉じた後も使うには、常駐を有効にしてください。"
+                description={descriptions.doubleCopy}
                 bind:checked={doubleCopy}
               />
               <Checkbox
                 label="ウィンドウを閉じても常駐する"
-                description="ウィンドウを閉じてもアプリを終了せず、翻訳エンジンだけを終了してメモリを返します。macOS では Dock のアイコンから、Windows では通知領域のアイコンから開き直せます。アプリを終了するには、macOS では Option+Cmd+Q か Dock のメニューの「終了」を、Windows では通知領域のアイコンのメニューの「終了」を使います。"
+                description={descriptions.runInBackground}
                 bind:checked={runInBackground}
               />
               {#if macos && runInBackground}
