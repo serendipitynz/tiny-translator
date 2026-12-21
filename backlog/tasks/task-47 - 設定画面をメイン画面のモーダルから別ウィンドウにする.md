@@ -4,7 +4,7 @@ title: 設定画面をメイン画面のモーダルから別ウィンドウに�
 status: In Review
 assignee: []
 created_date: '2026-12-20T01:53:55Z'
-updated_date: '2026-12-21T02:42:27Z'
+updated_date: '2026-12-21T02:47:40Z'
 labels: []
 dependencies: []
 references:
@@ -71,4 +71,6 @@ Windows 向けの cargo clippy はこの Mac で ring の C のビルドが通�
 - #7: Windows での確認はまだ。Windows 機で pnpm tauri dev を起動し、上の macOS と同じ項目を確かめる必要がある。特に、Ctrl+, と設定ボタンで設定ウィンドウが開くか、通知領域のアイコンを使う常駐で設定ウィンドウが隠れて戻るか、WebView2 のブラウザ用のキー (F5 など) が設定ウィンドウでも止まっているか。
 
 確かめていないこと: 手で押したキー、モデルの入手中に閉じようとしたとき。確認のあとで、アプリデータの settings.json と .window-state.json はバックアップから元に戻した。配色は設定画面から標準・OS 追従に戻して保存したので、localStorage には初期値と同じ値が明示的に書かれている。
+
+PR#42 のレビュー (Codex、1 回目) の [P2] で直したこと: モデルの入手が成功すると、入手のモーダルは running を null にしたその場で外されるため、$effect で親へ渡していた「入手中」が true のまま残り、設定ウィンドウが閉じられなくなっていた。入手の開始と終了のときに onrunning を同期で呼ぶ形に改めた。回帰テストは足していない。vitest は node 環境でコンポーネントを描画できず、jsdom などの依存を足す必要があるため。実際にモデルを入手する経路での確認もしていない。
 <!-- SECTION:NOTES:END -->
