@@ -1,10 +1,10 @@
 ---
 id: TASK-47
 title: 設定画面をメイン画面のモーダルから別ウィンドウにする
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-20T01:53:55Z'
-updated_date: '2026-12-21T03:03:56Z'
+updated_date: '2026-12-21T03:30:29Z'
 labels: []
 dependencies: []
 references:
