@@ -3,7 +3,7 @@ id: doc-1
 title: tiny-translator の設計
 type: specification
 created_date: '2026-11-05T19:39:00Z'
-updated_date: '2026-12-21T06:32:28Z'
+updated_date: '2026-12-21T09:16:45Z'
 ---
 # tiny-translator 設計
 
@@ -1145,6 +1145,9 @@ Windows では、利用者が Windows 機で `pnpm tauri dev` を起動し、常
 
 §5.1 の確認と同じ MacBook Air (M2)、macOS 26.7.3 で、TASK-48 の変更を `pnpm tauri build --bundles app` でビルドし、設定ウィンドウの文をアクセシビリティで読んだ (2026-12-21)。
 「2 回コピーで翻訳する」は Cmd+C の文、「ウィンドウを閉じても常駐する」は Dock と Option+Cmd+Q の文で、設定ウィンドウのどの文にも Ctrl・通知領域・Windows は出なかった。
+
+Windows では、利用者が Windows 機で設定ウィンドウを開き、「起動と終了」を確かめた (2026-12-21)。「2 回コピーで翻訳する」は Ctrl+C の文、
+「ウィンドウを閉じても常駐する」は通知領域のアイコンから開き直して終了する文で、Cmd・Option・Dock・macOS は出なかった。
 
 ## 9. 翻訳履歴
 
