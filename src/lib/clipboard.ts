@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listenWhileMounted } from "./events";
 
 /**
  * What 起動時のクリップボード翻訳 found (`launch_clipboard` in `src-tauri/src/lib.rs`, doc-1 §6.3):
@@ -43,24 +43,4 @@ export function onDoubleCopy(onCopy: (copy: DoubleCopy) => void): () => void {
   return listenWhileMounted<["text", string] | ["not-allowed", null]>("double-copy", ([kind, text]) =>
     onCopy(kind === "text" ? { kind, text } : { kind }),
   );
-}
-
-function listenWhileMounted<T>(event: string, handle: (payload: T) => void): () => void {
-  let stopped = false;
-  let unlisten: (() => void) | null = null;
-  listen<T>(event, ({ payload }) => {
-    if (!stopped) {
-      handle(payload);
-    }
-  }).then((fn) => {
-    if (stopped) {
-      fn();
-      return;
-    }
-    unlisten = fn;
-  });
-  return () => {
-    stopped = true;
-    unlisten?.();
-  };
 }
