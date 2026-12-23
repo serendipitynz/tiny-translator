@@ -20,10 +20,12 @@
     pasteClipboard,
   } from "./lib/clipboard";
   import { allowsContextMenu } from "./lib/contextmenu";
+  import { type EarlierUnit, earlierCountLabel, earlierUnits, translatedAgain } from "./lib/earlier";
   import { formatOptions } from "./lib/formats";
   import { type HistoryEntry, restore } from "./lib/history";
   import { settingsIndicator } from "./lib/indicator";
   import CmdQNoticeModal from "./CmdQNoticeModal.svelte";
+  import EarlierModal from "./EarlierModal.svelte";
   import HistoryModal from "./HistoryModal.svelte";
   import {
     listModels,
@@ -49,6 +51,7 @@
     detectFormat,
     detectLanguage,
     type Format,
+    retranslate,
     stopTranslation,
     translate as translateText,
   } from "./lib/translate";
@@ -76,6 +79,12 @@
    */
   let launchUnread = $state(false);
   let toast: Toast;
+  /** The parts of the translation on the screen that 翻訳メモリ gave (doc-1 §9), and what to name it by. */
+  let earlier = $state<{ id: number; units: EarlierUnit[] } | null>(null);
+  let earlierOpen = $state(false);
+  /** The number of the part being translated again. */
+  let retranslating = $state<number | null>(null);
+  let earlierFailure = $state<string | null>(null);
   /** Counts translations, so pieces and results of one that was stopped no longer reach the screen. */
   let current = 0;
   /**
@@ -150,6 +159,7 @@
     translating = true;
     failure = null;
     target = "";
+    forgetEarlier();
     const text = source;
     const sourceSelected = sourceLanguage;
     const targetSelected = targetLanguage;
@@ -196,11 +206,14 @@
           settings === null ? DEFAULT_PRIORITIES : priorities(settings),
         ),
       };
-      await translateText(request, (text) => {
+      const translated = await translateText(request, (text) => {
         if (id === current) {
           target = text;
         }
       });
+      if (id === current && translated.id !== null && translated.reused.length > 0) {
+        earlier = { id: translated.id, units: earlierUnits(translated.reused) };
+      }
     } catch (error) {
       if (id === current) {
         // The busy display goes first, then the failure is told (snz-design doc-8 §5.8).
@@ -215,11 +228,55 @@
     }
   }
 
+  function forgetEarlier() {
+    earlier = null;
+    earlierOpen = false;
+    earlierFailure = null;
+    retranslating = null;
+  }
+
+  // doc-1 §9: a translation like any other to the buttons, so 停止 stops it and nothing else runs
+  // beside it.
+  async function retranslateEarlier(unit: EarlierUnit) {
+    if (earlier === null || translating) {
+      return;
+    }
+    const id = ++current;
+    translating = true;
+    retranslating = unit.unit;
+    earlierFailure = null;
+    try {
+      const result = await retranslate(earlier.id, unit.unit);
+      if (id !== current || earlier === null) {
+        return;
+      }
+      if (result.outcome === "done") {
+        target = result.translation;
+        earlier.units = translatedAgain(earlier.units, unit.unit, result.unit);
+        announce(result.unit === unit.translation ? "同じ訳文になりました" : `訳し直しました: ${result.unit}`);
+      } else if (result.outcome === "incomplete") {
+        earlierFailure = "モデルが最後まで訳せなかったため、以前の訳文を残しました";
+        announce(earlierFailure);
+      }
+    } catch (error) {
+      if (id === current) {
+        earlierFailure = `訳し直せませんでした: ${error}`;
+        announce(earlierFailure);
+      }
+    } finally {
+      if (id === current) {
+        translating = false;
+        retranslating = null;
+      }
+    }
+  }
+
   // The screen is back at rest at once, even while the engine is still loading: the translation
   // that was waiting for it sees the stop and sends nothing.
   function stop() {
     current += 1;
     translating = false;
+    retranslating = null;
     void stopTranslation();
     announce("翻訳を停止しました");
   }
@@ -393,6 +450,7 @@
   function swap() {
     [sourceLanguage, targetLanguage] = [targetLanguage, sourceLanguage];
     [source, target] = [target, source];
+    forgetEarlier();
     announce("翻訳元と翻訳先を入れ替えました");
   }
 
@@ -443,6 +501,7 @@
     const restored = restore(entry);
     source = restored.source;
     target = restored.target;
+    forgetEarlier();
     sourceLanguage = restored.sourceLanguage;
     targetLanguage = restored.targetLanguage;
     failure = null;
@@ -510,7 +569,7 @@
         <IconButton icon="x" label="原文をクリア" disabledReason={clearBlocker(source)} onpress={clearSource} />
       {/snippet}
       {#snippet children(headingId)}
-        <div class="source-field">
+        <div class="field">
           <TextArea bind:value={source} labelledby={headingId} placeholder="翻訳する文を入力" />
           {#if launchUnread && source === ""}
             <p class="launch-hint">
@@ -546,7 +605,15 @@
         />
       {/snippet}
       {#snippet children(headingId)}
-        <TextArea bind:value={target} labelledby={headingId} placeholder="訳文はここに出ます" readonly />
+        <div class="field">
+          <TextArea bind:value={target} labelledby={headingId} placeholder="訳文はここに出ます" readonly />
+          {#if earlier !== null}
+            <div class="earlier">
+              <p class="detection">{earlierCountLabel(earlier.units)}</p>
+              <Button label="確認する" context="以前の訳文" onpress={() => (earlierOpen = true)} />
+            </div>
+          {/if}
+        </div>
       {/snippet}
     </Panel>
   </div>
@@ -575,6 +642,16 @@
 
 {#if historyOpen}
   <HistoryModal onpick={pickFromHistory} onclose={() => (historyOpen = false)} notify={(words) => toast.show(words)} />
+{/if}
+
+{#if earlierOpen && earlier !== null}
+  <EarlierModal
+    units={earlier.units}
+    running={retranslating}
+    failure={earlierFailure}
+    onretranslate={retranslateEarlier}
+    onclose={() => (earlierOpen = false)}
+  />
 {/if}
 
 {#if cmdQNoticeOpen}
@@ -606,20 +683,23 @@
     min-block-size: 0;
   }
 
-  // doc-1 §8.1: how the source is read — its format and language — sits under it, inside the pane.
-  .source-field {
+  // doc-1 §8.1: how the source is read — its format and language — sits under it, inside the pane, and
+  // so do the parts of the translation that 翻訳メモリ gave.
+  .field {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
     min-block-size: 0;
   }
 
   .source-reading,
+  .earlier,
   .launch-hint {
     padding: var(--snz-space-xs) var(--snz-space-md);
     border-block-start: var(--snz-border-line) solid var(--snz-line-divider);
   }
 
-  .source-reading {
+  .source-reading,
+  .earlier {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

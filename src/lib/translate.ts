@@ -26,6 +26,29 @@ export interface TranslateRequest {
   source: string | null;
 }
 
+/** A 翻訳単位 whose translation 翻訳メモリ gave (doc-1 §9). */
+export interface ReusedUnit {
+  /** Its number among the 翻訳単位 of the text, as `retranslate` takes it. */
+  unit: number;
+  original: string;
+  translation: string;
+}
+
+export interface Translated {
+  outcome: Outcome;
+  /** What `retranslate` names the translation by; null for one that was stopped. */
+  id: number | null;
+  reused: ReusedUnit[];
+}
+
+/**
+ * What translating a 翻訳単位 again came to. "incomplete": the model cut the translation short or left
+ * the original in it, so the earlier one stays.
+ */
+export type Retranslated =
+  | { outcome: "done"; unit: string; translation: string }
+  | { outcome: "stopped" | "incomplete" };
+
 /** A change to the translation: text to add at the end, or the whole translation so far. */
 type Update = ["append" | "replace", string];
 
@@ -36,14 +59,14 @@ type Update = ["append" | "replace", string];
  * engine to start when it is stopped. Rejects with the engine's reason when the translation cannot
  * be made.
  */
-export function translate(request: TranslateRequest, onText: (text: string) => void): Promise<Outcome> {
+export function translate(request: TranslateRequest, onText: (text: string) => void): Promise<Translated> {
   let text = "";
   const channel = new Channel<Update>();
   channel.onmessage = ([kind, part]) => {
     text = kind === "append" ? text + part : part;
     onText(text);
   };
-  return invoke<Outcome>("translate", { ...request, onUpdate: channel });
+  return invoke<Translated>("translate", { ...request, onUpdate: channel });
 }
 
 /**
@@ -62,7 +85,16 @@ export function detectFormat(text: string): Promise<Format> {
   return invoke<Format>("detect_format", { text });
 }
 
-/** Stops the running translation, whose `translate` then resolves to "stopped". */
+/**
+ * Has the model translate one 翻訳単位 of the translation `id` again, whatever 翻訳メモリ holds for it.
+ * Resolves to its new translation and the whole translation with it in place. Rejects with the
+ * engine's reason, or when a newer translation has been made since.
+ */
+export function retranslate(id: number, unit: number): Promise<Retranslated> {
+  return invoke<Retranslated>("retranslate", { id, unit });
+}
+
+/** Stops the running translation, whose `translate` or `retranslate` then resolves to "stopped". */
 export function stopTranslation(): Promise<void> {
   return invoke("stop_translation");
 }
