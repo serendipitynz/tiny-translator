@@ -42,6 +42,33 @@ powershell -ExecutionPolicy Bypass -File scripts\build-llama-server.ps1
 翻訳エンジンのログは `llama-server.log` に出る (macOS では `~/Library/Logs/com.serendipitynz.tiny-translator/`、
 Windows では `%LOCALAPPDATA%\com.serendipitynz.tiny-translator\logs\`)。
 
+## コマンドラインからの翻訳
+
+アプリには、ウィンドウを開かずにファイルか標準入力を訳す CLI `tiny-translator-cli` が付いている。モデル・翻訳先の優先順位・
+翻訳しないキーはアプリの設定のものを使い、アプリが起動していなくても動く。モデルは先にアプリで入手しておく
+(無いときは入手方法を示して失敗する)。
+
+```sh
+tiny-translator-cli --to ja -o README.ja.md README.md
+git log -1 --format=%B | tiny-translator-cli --to ja
+```
+
+`--to` を省くと、翻訳先はアプリの優先順位で決まる。形式 (テキスト・Markdown・JSON・ARB・Apple .strings・HTML) は
+ファイルの拡張子、次に原文の内容で判定し、`--format` で指定もできる。オプションと言語コードの一覧は `--help` に出る。
+訳文は翻訳が終わってからまとめて書き出す。失敗したときは標準エラーに理由を出し、0 以外の終了コードで終わる。
+CLI での翻訳はアプリの履歴に残らない。
+
+CLI はインストールしたアプリの中にあり、PATH には入らない。
+
+- macOS: `/Applications/tiny-translator.app/Contents/MacOS/tiny-translator-cli`。PATH の通ったディレクトリからリンクする。
+  ```sh
+  sudo ln -s /Applications/tiny-translator.app/Contents/MacOS/tiny-translator-cli /usr/local/bin/
+  ```
+- Windows: `%LOCALAPPDATA%\tiny-translator\tiny-translator-cli.exe`。このフォルダーを PATH に加える。ファイルは `|` や `>` で
+  渡さずに、`FILE` と `-o` で指定する。Windows PowerShell 5.1 は `|` と `>` を通る文字列の文字コードを変えるためである。
+
+CLI は自分用の翻訳エンジンを起動するので、アプリと同時に訳すとメモリを 2 つ分使う。
+
 ## ライセンスの表示
 
 Built with PLaMo. 翻訳に使うモデル PLaMo 3 Translate は、Preferred Networks の
