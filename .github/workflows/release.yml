@@ -315,7 +315,12 @@ jobs:
           case "$info" in *"Authority=Developer ID Application"*) ;; *) echo "::error::llama-server is not signed with the Developer ID." >&2; exit 1 ;; esac
           case "$info" in *"(runtime)"*) ;; *) echo "::error::llama-server is not signed with hardened runtime." >&2; exit 1 ;; esac
           "$engine" --version
-          echo "icon, notice and a Developer ID-signed llama-server are in $app."
+          # The bundler takes in every executable of the crate, the CLI among them (doc-1 §15).
+          version=$("$app/Contents/MacOS/tiny-translator-cli" --version)
+          [ "$version" = "tiny-translator-cli ${RELEASE_TAG#v}" ] || { echo "::error::the bundled CLI answers '$version'." >&2; exit 1; }
+          info=$(codesign -dv --verbose=4 "$app/Contents/MacOS/tiny-translator-cli" 2>&1)
+          case "$info" in *"Authority=Developer ID Application"*) ;; *) echo "::error::the CLI is not signed with the Developer ID." >&2; exit 1 ;; esac
+          echo "icon, notice, the CLI and a Developer ID-signed llama-server are in $app."
 
       # The updater replaces the installed .app with the one in this archive, so it gets the same
       # checks as the .app the .dmg carries: the bundler archives it after notarizing, and this
@@ -373,6 +378,14 @@ jobs:
           if version.returncode != 0:
               sys.exit(f"::error::the installed llama-server.exe --version exited with {version.returncode}.")
 
+          cli = dest / "tiny-translator-cli.exe"
+          if not cli.is_file():
+              sys.exit(f"::error::{setup.name} does not install tiny-translator-cli.exe.")
+          version = subprocess.run([str(cli), "--version"], capture_output=True, text=True)
+          expected = f"tiny-translator-cli {os.environ['RELEASE_TAG'].removeprefix('v')}"
+          if version.stdout.strip() != expected:
+              sys.exit(f"::error::the installed CLI answers {version.stdout!r}, not {expected!r}.")
+
           exe = dest / "tiny-translator.exe"
           ico = Path("src-tauri/icons/icon.ico").read_bytes()
           count = struct.unpack_from("<H", ico, 4)[0]
@@ -382,7 +395,7 @@ jobs:
           )
           if exe.read_bytes().find(ico[offset:offset + size]) < 0:
               sys.exit(f"::error::{exe.name} does not embed icon.ico's largest entry.")
-          print(f"{setup.name} installs the notice, llama-server.exe, and an executable carrying the icon.")
+          print(f"{setup.name} installs the notice, llama-server.exe, the CLI, and an executable carrying the icon.")
 
       # The bundler names the archive after the app alone; the version and the architecture go into
       # the asset's name, as they do in the .dmg's. The signature covers the bytes, not the name.
