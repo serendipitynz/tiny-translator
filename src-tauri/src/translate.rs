@@ -6,12 +6,15 @@
 //! HTTP is written by hand over a [`TcpStream`], as the health check in `engine.rs` is: one POST to
 //! a server on 127.0.0.1 does not justify an HTTP client crate.
 
+use std::cell::RefCell;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
+
+use crate::engine::{AcquireError, Engine, Lease};
 
 /// The tokens that end a PFML3 message (doc-1 §4.3). The GGUF already treats both as end of
 /// generation; naming them in the request guards against a GGUF whose settings differ.
@@ -213,6 +216,68 @@ fn read_completion(
     match read_body(reader).map_err(|err| format!("lost the engine's answer: {err}"))? {
         Ok(body) => read_events(body, on_piece),
         Err(refusal) => Err(format!("the engine refused the translation ({refusal})")),
+    }
+}
+
+/// The engine, as [`crate::document`] translates through it, asked for only when a translation first
+/// needs it: one that 翻訳メモリ gives whole does not wait for the model to be loaded.
+pub struct EngineOnDemand<'a> {
+    engine: &'a Engine,
+    cancel: &'a Cancel,
+    /// The model the engine loaded, for the caller to read while the translation runs.
+    model: &'a RefCell<String>,
+    lease: Option<Lease>,
+    /// Closing the window released the engine, and it stopped the translation too: asking for the
+    /// engine once more would start it again.
+    released: bool,
+}
+
+impl<'a> EngineOnDemand<'a> {
+    /// `model` is the model the engine is expected to load, corrected once it is known.
+    pub fn new(engine: &'a Engine, cancel: &'a Cancel, model: &'a RefCell<String>) -> Self {
+        EngineOnDemand {
+            engine,
+            cancel,
+            model,
+            lease: None,
+            released: false,
+        }
+    }
+
+    /// The engine with its model loaded, or `None` when the translation has been stopped.
+    fn ready(&mut self) -> Result<Option<EngineModel<'_>>, String> {
+        if self.lease.is_none() && !self.released && !self.cancel.is_stopped() {
+            match self.engine.acquire() {
+                Ok(lease) => {
+                    lease.model().clone_into(&mut self.model.borrow_mut());
+                    self.lease = Some(lease);
+                }
+                Err(AcquireError::Released) => self.released = true,
+                Err(err) => return Err(err.to_string()),
+            }
+        }
+        Ok(self.lease.as_ref().map(|lease| EngineModel {
+            port: lease.port(),
+            api_key: lease.api_key(),
+            cancel: self.cancel,
+        }))
+    }
+}
+
+impl crate::document::Model for EngineOnDemand<'_> {
+    fn tokens(&mut self, text: &str) -> Result<usize, String> {
+        // Stopped: any count leads on to `complete`, which says so.
+        self.ready()?.map_or(Ok(0), |mut model| model.tokens(text))
+    }
+
+    fn complete(
+        &mut self,
+        prompt: &str,
+        on_piece: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<Completion, String> {
+        self.ready()?.map_or(Ok(Completion::Stopped), |mut model| {
+            model.complete(prompt, on_piece)
+        })
     }
 }
 
