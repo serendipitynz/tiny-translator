@@ -36,6 +36,10 @@ pub trait Model {
         prompt: &str,
         on_piece: &mut dyn FnMut(&str) -> bool,
     ) -> Result<Completion, String>;
+
+    /// Whether the translation has been stopped. [`Model::complete`] says so itself; this is for
+    /// the 翻訳単位 that never reach it.
+    fn stopped(&self) -> bool;
 }
 
 /// A change to the translation shown on the screen.
@@ -247,9 +251,12 @@ pub fn translate(
                 parts.push(Part::Kept((*text).to_owned()));
             }
             Segment::Unit(unit) => {
-                let translated = match recall(unit) {
-                    Some(earlier) => Some(run.earlier(unit, &earlier)),
-                    None => run.whole_unit(unit)?,
+                let translated = if run.model.stopped() {
+                    None
+                } else if let Some(earlier) = recall(unit) {
+                    Some(run.earlier(unit, &earlier))
+                } else {
+                    run.whole_unit(unit)?
                 };
                 let Some(translated) = translated else {
                     return Ok(Translation {
@@ -261,10 +268,12 @@ pub fn translate(
             }
         }
     }
-    Ok(Translation {
-        outcome: Outcome::Done,
-        parts,
-    })
+    let outcome = if run.model.stopped() {
+        Outcome::Stopped
+    } else {
+        Outcome::Done
+    };
+    Ok(Translation { outcome, parts })
 }
 
 /// Translates the `nth` 翻訳単位 of `text` alone, `parts` being the translation it is in: the
@@ -589,6 +598,7 @@ impl<'a, M: Model, F: FnMut(Update<'_>)> Run<'a, M, F> {
             (Completion::Done | Completion::Cut, _) => {
                 self.out.end_translation();
                 let translation = generated.trim();
+                self.complete &= !translation.is_empty();
                 self.history =
                     (!translation.is_empty()).then(|| (text.to_owned(), translation.to_owned()));
                 Ok(Outcome::Done)
@@ -772,6 +782,9 @@ fn is_set_close(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use super::*;
 
     /// What the stand-in engine answers for one input.
@@ -789,6 +802,7 @@ mod tests {
         reply: Box<dyn FnMut(&str) -> Reply>,
         prompts: Vec<String>,
         counted: Vec<String>,
+        stopped: Rc<Cell<bool>>,
     }
 
     impl Fake {
@@ -797,6 +811,7 @@ mod tests {
                 reply: Box::new(reply),
                 prompts: Vec::new(),
                 counted: Vec::new(),
+                stopped: Rc::default(),
             }
         }
 
@@ -852,6 +867,10 @@ mod tests {
                 Reply::Stopped => Ok(Completion::Stopped),
                 Reply::Error => Err("the engine failed".into()),
             }
+        }
+
+        fn stopped(&self) -> bool {
+            self.stopped.get()
         }
     }
 
@@ -1016,6 +1035,43 @@ mod tests {
             made(&mut good, "Run `make` now.", Format::Markdown),
             Made::ByModel
         );
+    }
+
+    #[test]
+    fn a_translation_with_an_empty_piece_is_incomplete() {
+        // Too long for one prompt, so it goes in pieces, the last of which comes back empty.
+        let text = sentences(60).join(" ");
+        let mut fake = Fake::new(|input| {
+            Reply::Text(if input.contains("0059") {
+                String::new()
+            } else {
+                "訳文。".into()
+            })
+        });
+        let translation =
+            translate(&mut fake, &text, &Format::Text, LANGUAGES, |_| None, |_| {}).unwrap();
+        assert!(fake.prompts.len() > 1);
+        let unit = units(&translation.parts)[0];
+        assert!(unit.translation.starts_with("訳文。"));
+        assert_eq!(unit.made, Made::Incomplete);
+    }
+
+    #[test]
+    fn a_stop_reaches_a_translation_that_never_asks_the_model() {
+        for (text, translated) in [("One.\n\nTwo.", 1), ("One.", 1)] {
+            let mut fake = Fake::new(bracket);
+            let stopped = Rc::clone(&fake.stopped);
+            let mut recalled = 0;
+            let recall = |_: &Unit<'_>| {
+                recalled += 1;
+                stopped.set(true);
+                Some("以前の訳".into())
+            };
+            let translation =
+                translate(&mut fake, text, &Format::Text, LANGUAGES, recall, |_| {}).unwrap();
+            assert_eq!(translation.outcome, Outcome::Stopped, "{text}");
+            assert_eq!(recalled, translated, "{text}");
+        }
     }
 
     #[test]

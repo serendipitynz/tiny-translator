@@ -1250,6 +1250,7 @@ mod tests {
     struct Fake {
         pieces: Vec<&'static str>,
         end: Result<Completion, String>,
+        stopped: bool,
     }
 
     impl document::Model for Fake {
@@ -1268,6 +1269,10 @@ mod tests {
                 }
             }
             self.end.clone()
+        }
+
+        fn stopped(&self) -> bool {
+            self.stopped
         }
     }
 
@@ -1293,6 +1298,7 @@ mod tests {
         let mut model = Fake {
             pieces: vec!["おはよう", "ございます。"],
             end,
+            stopped: false,
         };
         let finished = finish(&mut model, request(), true, history)?;
         Ok(finished.map_or(Outcome::Stopped, |_| Outcome::Done))
@@ -1312,6 +1318,7 @@ mod tests {
         Fake {
             pieces: vec![translation],
             end: Ok(Completion::Done),
+            stopped: false,
         }
     }
 
@@ -1320,6 +1327,7 @@ mod tests {
         Fake {
             pieces: Vec::new(),
             end: Err("the model was asked".into()),
+            stopped: false,
         }
     }
 
@@ -1339,6 +1347,18 @@ mod tests {
             [json!({ "unit": 0, "original": "Good morning.", "translation": "おはよう。" })]
         );
         assert!(finish(&mut unasked(), request(), false, &history).is_err());
+
+        let mut stopped = Fake {
+            stopped: true,
+            ..unasked()
+        };
+        let before = saved(&history).len();
+        assert!(
+            finish(&mut stopped, request(), true, &history)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(saved(&history).len(), before);
     }
 
     #[test]
@@ -1393,6 +1413,7 @@ mod tests {
         let mut stopped = Fake {
             pieces: Vec::new(),
             end: Ok(Completion::Stopped),
+            stopped: true,
         };
         assert_eq!(again(&mut stopped, id, 0), Ok(Again::Stopped));
         assert!(again(&mut saying("やあ。"), id + 1, 0).is_err());

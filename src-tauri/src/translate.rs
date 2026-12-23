@@ -279,6 +279,10 @@ impl crate::document::Model for EngineOnDemand<'_> {
             model.complete(prompt, on_piece)
         })
     }
+
+    fn stopped(&self) -> bool {
+        self.released || self.cancel.is_stopped()
+    }
 }
 
 /// The engine at `port`, as [`crate::document`] translates through it, under `cancel`.
@@ -299,6 +303,10 @@ impl crate::document::Model for EngineModel<'_> {
         on_piece: &mut dyn FnMut(&str) -> bool,
     ) -> Result<Completion, String> {
         stream(self.port, self.api_key, prompt, self.cancel, on_piece)
+    }
+
+    fn stopped(&self) -> bool {
+        self.cancel.is_stopped()
     }
 }
 
