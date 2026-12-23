@@ -1594,6 +1594,26 @@ mod windows_tests {
         );
         assert!(!pid_file.exists());
     }
+}
+
+/// Apart from the two modules above, so that the test runs on both.
+#[cfg(test)]
+mod orphan_tests {
+    use super::*;
+
+    #[cfg(unix)]
+    fn long_running() -> (PathBuf, Vec<&'static str>) {
+        ("/bin/sleep".into(), vec!["60"])
+    }
+
+    #[cfg(windows)]
+    fn long_running() -> (PathBuf, Vec<&'static str>) {
+        let root = std::env::var_os("SystemRoot").unwrap();
+        (
+            Path::new(&root).join("System32").join("PING.EXE"),
+            vec!["-n", "60", "127.0.0.1"],
+        )
+    }
 
     #[test]
     fn only_the_engines_of_cli_processes_that_are_gone_are_ended() {
@@ -1601,9 +1621,16 @@ mod windows_tests {
             std::env::temp_dir().join(format!("tiny-translator-orphans-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let program = Path::new("/bin/sleep");
-        let engine = || Command::new(program).arg("60").spawn().unwrap();
-        let mut gone = Command::new("/usr/bin/true").spawn().unwrap();
+        let (program, args) = long_running();
+        let engine = || {
+            Command::new(&program)
+                .args(&args)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let mut gone = engine();
+        gone.kill().unwrap();
         gone.wait().unwrap();
 
         let (mut orphan, mut in_use, mut of_app) = (engine(), engine(), engine());
@@ -1617,7 +1644,7 @@ mod windows_tests {
         ] {
             fs::write(file, engine.id().to_string()).unwrap();
         }
-        kill_orphans(&dir, program);
+        kill_orphans(&dir, &program);
 
         assert!(!orphan.wait().unwrap().success());
         assert!(!orphan_file.exists());

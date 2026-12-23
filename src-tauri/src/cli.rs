@@ -199,6 +199,10 @@ fn translate(args: &Args) -> Result<(), String> {
         if output.is_dir() || dir.is_some_and(|dir| !dir.is_dir()) {
             return Err(format!("cannot write a file at {}", output.display()));
         }
+        // Replacing the file would get past this, against what its owner asked for.
+        if fs::metadata(output).is_ok_and(|file| file.permissions().readonly()) {
+            return Err(format!("{} is read-only", output.display()));
+        }
     }
     let source = Source::read(&args.input)?;
     let translation = if source.text.trim().is_empty() {
@@ -210,7 +214,7 @@ fn translate(args: &Args) -> Result<(), String> {
     };
     let bytes = source.dressed(translation);
     match &args.output {
-        Some(path) => fs::write(path, bytes)
+        Some(path) => write_whole(path, bytes.as_bytes())
             .map_err(|err| format!("could not write {}: {err}", path.display())),
         None => {
             let mut out = io::stdout().lock();
@@ -219,6 +223,47 @@ fn translate(args: &Args) -> Result<(), String> {
                 .map_err(|err| format!("could not write the translation: {err}"))
         }
     }
+}
+
+/// Writes `bytes` to `path` through a temporary file beside it, so that a write cut short (a full
+/// disk) leaves the file that was there as it was: `path` may be the file that was translated.
+fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let existing = match fs::metadata(path) {
+        Ok(existing) => Some(existing),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err),
+    };
+    // A device or a pipe holds nothing to lose, and must not be replaced by a file.
+    if existing
+        .as_ref()
+        .is_some_and(|existing| !existing.is_file())
+    {
+        return fs::write(path, bytes);
+    }
+    // Where a symbolic link leads, so that the link itself is not what gets replaced.
+    let target = if existing.is_some() {
+        path.canonicalize()?
+    } else {
+        path.to_owned()
+    };
+    let mut name = std::ffi::OsString::from(".");
+    name.push(target.file_name().unwrap_or_default());
+    name.push(format!(".{}.tmp", std::process::id()));
+    let temporary = target.with_file_name(name);
+    let written = fs::File::create_new(&temporary).and_then(|mut file| {
+        file.write_all(bytes)?;
+        if let Some(existing) = &existing {
+            file.set_permissions(existing.permissions())?;
+        }
+        // Some file systems report a full disk only here.
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, &target)
+    });
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// The app's settings, or the defaults when they cannot be read. The file is left as it is: moving
@@ -571,6 +616,56 @@ mod tests {
         );
         let source = Source::new("One\nTwo\n".into());
         assert_eq!(source.dressed("1\n2\n".into()), "1\n2\n");
+    }
+
+    #[test]
+    fn a_written_file_replaces_the_one_there_and_leaves_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("tiny-translator-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("document.md");
+        write_whole(&path, b"new").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        write_whole(&path, b"replaced").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"replaced");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_that_fails_leaves_the_file_that_was_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("tiny-translator-full-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("document.md");
+        fs::write(&path, "original").unwrap();
+        // Stands in for a full disk: nothing new can be made in the directory.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        assert!(write_whole(&path, b"new").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "original");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_and_the_permissions_survive_a_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("tiny-translator-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (file, link) = (dir.join("document.md"), dir.join("link.md"));
+        fs::write(&file, "original").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        write_whole(&link, b"new").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        let mode = fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
