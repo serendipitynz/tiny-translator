@@ -33,6 +33,8 @@ pub struct Settings {
     pub launch_clipboard: bool,
     /// The 翻訳しないキー of JSON, ARB and .strings (doc-1 §7.1).
     pub untranslated_keys: Vec<String>,
+    /// Whether 翻訳メモリ is used (doc-1 §9). On by default (2026-12-24 owner decision).
+    pub translation_memory: bool,
     /// Whether the app asks for a newer version at launch (doc-1 §14). On by default (2026-11-11
     /// owner decision): off, a fix would reach only those who went looking for it.
     pub update_check: bool,
@@ -62,6 +64,7 @@ impl Default for Settings {
             model: None,
             launch_clipboard: true,
             untranslated_keys: Vec::new(),
+            translation_memory: true,
             update_check: true,
             run_in_background: false,
             double_copy: false,
@@ -202,6 +205,10 @@ fn from_fields(fields: &Map<String, Value>, fallback: &Settings) -> Settings {
             .and_then(Value::as_bool)
             .unwrap_or(fallback.launch_clipboard),
         untranslated_keys,
+        translation_memory: fields
+            .get("translationMemory")
+            .and_then(Value::as_bool)
+            .unwrap_or(fallback.translation_memory),
         update_check: fields
             .get("updateCheck")
             .and_then(Value::as_bool)
@@ -234,6 +241,7 @@ pub fn to_value(settings: &Settings) -> Value {
         "model": settings.model,
         "launchClipboard": settings.launch_clipboard,
         "untranslatedKeys": settings.untranslated_keys,
+        "translationMemory": settings.translation_memory,
         "updateCheck": settings.update_check,
         "runInBackground": settings.run_in_background,
         "doubleCopy": settings.double_copy,
@@ -312,6 +320,7 @@ mod tests {
             model: Some("plamo-3-translate-0.8b-Q4_K_M.gguf".into()),
             launch_clipboard: false,
             untranslated_keys: vec!["id".into(), "url".into()],
+            translation_memory: false,
             update_check: false,
             run_in_background: true,
             double_copy: true,
@@ -408,7 +417,7 @@ mod tests {
         let dir = Dir::new("lenient");
         let text = r#"{"firstLanguage": "en", "secondLanguage": 3, "idleReleaseMinutes": -1,
             "model": 5, "launchClipboard": "no", "untranslatedKeys": ["id", 2],
-            "updateCheck": "off", "runInBackground": 1, "doubleCopy": "yes",
+            "translationMemory": 0, "updateCheck": "off", "runInBackground": 1, "doubleCopy": "yes",
             "cmdQNotice": 0}"#;
         fs::write(dir.file(), text).unwrap();
         let (settings, state) = load(&dir.file(), 1);

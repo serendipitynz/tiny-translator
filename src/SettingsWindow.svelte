@@ -77,6 +77,7 @@
   let idleRelease = $state("10");
   let launchClipboard = $state(true);
   let keysText = $state("");
+  let translationMemory = $state(true);
   let updateCheck = $state(true);
   let runInBackground = $state(false);
   let doubleCopy = $state(false);
@@ -163,6 +164,7 @@
       idleRelease = String(settings.idleReleaseMinutes);
       launchClipboard = settings.launchClipboard;
       keysText = keysToText(settings.untranslatedKeys);
+      translationMemory = settings.translationMemory;
       updateCheck = settings.updateCheck;
       runInBackground = settings.runInBackground;
       doubleCopy = settings.doubleCopy;
@@ -276,6 +278,7 @@
           model,
           launchClipboard,
           untranslatedKeys: keysFromText(keysText),
+          translationMemory,
           updateCheck,
           runInBackground,
           doubleCopy,
@@ -521,6 +524,18 @@
                 bind:value={idleRelease}
               />
               <p class="hint">最後の翻訳からこの時間が過ぎると翻訳エンジンを終了し、使っていたメモリを返します。次の翻訳で起動し直します。</p>
+            </div>
+          {/snippet}
+        </Panel>
+
+        <Panel heading="翻訳メモリ">
+          {#snippet children()}
+            <div class="fields">
+              <Checkbox
+                label="以前の訳文を使う"
+                description="同じモデルで以前に訳した文と同じ文には、翻訳履歴にある訳文を使います。翻訳が速くなり、訳語もそろいます。使った箇所は訳文の下に件数で示し、1 件ずつ訳し直せます。翻訳履歴から削除した翻訳の訳文は使いません。"
+                bind:checked={translationMemory}
+              />
             </div>
           {/snippet}
         </Panel>
