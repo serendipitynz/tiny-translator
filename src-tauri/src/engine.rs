@@ -727,6 +727,58 @@ pub fn kill_leftover(pid_file: &Path, program: &Path) {
     let _ = fs::remove_file(pid_file);
 }
 
+/// Where Tauri puts the `bundle.externalBin` sidecar: next to the crate's executables, `exe` being
+/// one of them, with the target triple taken off its name — in `target/<profile>/` under
+/// `tauri dev` and in the bundle alike. Absolute when `exe` is, which is also what lets
+/// [`kill_leftover`] recognise the process.
+pub fn sidecar_beside(exe: &Path) -> PathBuf {
+    exe.with_file_name(format!("llama-server{}", std::env::consts::EXE_SUFFIX))
+}
+
+const CLI_PID_PREFIX: &str = "cli-engine-";
+const CLI_PID_SUFFIX: &str = ".pid";
+
+/// The PID file of the engine that the CLI process `cli` starts. One per process, since several
+/// can run at once, beside each other and the app.
+pub fn cli_pid_file(data_dir: &Path, cli: u32) -> PathBuf {
+    data_dir.join(format!("{CLI_PID_PREFIX}{cli}{CLI_PID_SUFFIX}"))
+}
+
+/// Ends the engines left running by CLI processes that were killed before they could end them,
+/// leaving those whose CLI still runs.
+pub fn kill_orphans(data_dir: &Path, program: &Path) {
+    let Ok(entries) = fs::read_dir(data_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let cli = name.to_str().and_then(|name| {
+            name.strip_prefix(CLI_PID_PREFIX)?
+                .strip_suffix(CLI_PID_SUFFIX)?
+                .parse()
+                .ok()
+        });
+        if cli.is_some_and(|cli| !process_exists(cli)) {
+            kill_leftover(&entry.path(), program);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn process_exists(pid: u32) -> bool {
+    // Not `kill -0`, which also fails for another user's process. A `ps` that cannot run answers
+    // nothing about the process, so it is taken to be there.
+    windowless("ps")
+        .args(["-p", &pid.to_string(), "-o", "pid="])
+        .output()
+        .map_or(true, |out| out.status.success())
+}
+
+#[cfg(windows)]
+fn process_exists(pid: u32) -> bool {
+    image_path(pid).is_some()
+}
+
 #[cfg(unix)]
 fn process_is(pid: u32, program: &Path) -> bool {
     // `comm` is the argv[0] the process was started with, which is the absolute path the app
@@ -1541,5 +1593,40 @@ mod windows_tests {
             "the leftover was not killed"
         );
         assert!(!pid_file.exists());
+    }
+
+    #[test]
+    fn only_the_engines_of_cli_processes_that_are_gone_are_ended() {
+        let dir =
+            std::env::temp_dir().join(format!("tiny-translator-orphans-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let program = Path::new("/bin/sleep");
+        let engine = || Command::new(program).arg("60").spawn().unwrap();
+        let mut gone = Command::new("/usr/bin/true").spawn().unwrap();
+        gone.wait().unwrap();
+
+        let (mut orphan, mut in_use, mut of_app) = (engine(), engine(), engine());
+        let orphan_file = cli_pid_file(&dir, gone.id());
+        let in_use_file = cli_pid_file(&dir, std::process::id());
+        let app_file = dir.join("engine.pid");
+        for (file, engine) in [
+            (&orphan_file, &orphan),
+            (&in_use_file, &in_use),
+            (&app_file, &of_app),
+        ] {
+            fs::write(file, engine.id().to_string()).unwrap();
+        }
+        kill_orphans(&dir, program);
+
+        assert!(!orphan.wait().unwrap().success());
+        assert!(!orphan_file.exists());
+        for (file, engine) in [(&in_use_file, &mut in_use), (&app_file, &mut of_app)] {
+            assert!(engine.try_wait().unwrap().is_none());
+            assert!(file.exists());
+            engine.kill().unwrap();
+            engine.wait().unwrap();
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
