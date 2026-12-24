@@ -703,6 +703,9 @@
     // The pane layout follows the room main has, not the window, so the rule stays right if a side
     // area (the history list, say) ever shares the window.
     container: main / inline-size;
+    // Positioned for the labels out of sight inside it, as the settings window's body is: they would
+    // make the page itself scroll past main's end.
+    position: relative;
     display: grid;
     // The panes may not shrink below their own minimum; when the window is shorter than that, main
     // scrolls instead of the panes overlapping the translate button.
