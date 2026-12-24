@@ -7,11 +7,12 @@
 //! it when closing the main window ends the app. That keeps what the settings modal did inside the
 //! main window, and leaves no window to hold the Dock's icon while 常駐 has taken it away.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 
-use crate::MAIN_WINDOW;
+use crate::display_language::Language;
+use crate::{MAIN_WINDOW, SettingsStore};
 
 pub const SETTINGS_WINDOW: &str = "settings";
 
@@ -35,11 +36,16 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         crate::focus(&window);
         return Ok(());
     }
+    let language = app
+        .state::<Arc<SettingsStore>>()
+        .get()
+        .display_language
+        .language();
     // index.html as the main window has it: the script in its head draws the chosen colour scheme
     // before the first paint, and main.ts mounts the settings screen by this window's label.
     let window =
         WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App("index.html".into()))
-            .title("設定")
+            .title(language.settings_title())
             .inner_size(720.0, 720.0)
             .min_inner_size(480.0, 360.0)
             .center()
@@ -50,6 +56,15 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
     window.show()?;
     crate::focus(&window);
     Ok(())
+}
+
+/// Puts the title in `language`, for a window that is open when 表示言語 changes.
+pub fn follow_language(app: &AppHandle, language: Language) {
+    if let Some(window) = app.get_webview_window(SETTINGS_WINDOW)
+        && let Err(err) = window.set_title(language.settings_title())
+    {
+        eprintln!("could not put the settings window's title in the display language: {err}");
+    }
 }
 
 /// Hides the settings window along with the main window, as 常駐 does (doc-1 §5.1).

@@ -1,6 +1,7 @@
 mod background;
 mod cli;
 mod clipboard;
+mod display_language;
 mod document;
 mod double_copy;
 mod download;
@@ -67,6 +68,10 @@ const UPDATE_STATE_EVENT: &str = "update-state";
 /// gives them: the main window translates with them, and the settings window follows the Cmd+Q
 /// notice's 今後表示しない (doc-1 §5.1).
 const SETTINGS_CHANGED_EVENT: &str = "settings-changed";
+
+/// Carries the language every window's words are to be in, as [`display_language`] gives it,
+/// whenever the settings are saved.
+const DISPLAY_LANGUAGE_EVENT: &str = "display-language";
 
 /// How long asking for a newer version may take. Without network the request fails at once; this
 /// bounds a network that takes the request and never answers.
@@ -151,6 +156,7 @@ pub fn run() {
             settings_open,
             cmd_q_notice_off,
             platform,
+            display_language,
             models_list,
             models_catalog,
             model_download,
@@ -815,6 +821,12 @@ fn platform() -> &'static str {
     std::env::consts::OS
 }
 
+/// The language of the app's words, "ja" or "en" (doc-1 §8.6). Read before the screen is drawn.
+#[tauri::command]
+fn display_language(store: State<'_, Arc<SettingsStore>>) -> &'static str {
+    store.get().display_language.language().code()
+}
+
 /// Puts `settings` into effect at once and saves them. They stay in effect for this launch even
 /// when they cannot be saved (snz-design doc-7 §5.3); the error says why they were not.
 #[tauri::command]
@@ -827,10 +839,15 @@ fn settings_save(
     let settings = settings::from_value(&settings)?;
     let run_in_background = settings.run_in_background;
     let double_copy = settings.double_copy;
+    let language = settings.display_language.language();
+    // Ahead of everything the save makes a window say, which is then in the language chosen.
+    let _ = app.emit(DISPLAY_LANGUAGE_EVENT, language.code());
     let _ = app.emit(SETTINGS_CHANGED_EVENT, settings::to_value(&settings));
     let applied = apply_settings(&store, &engine, settings);
     // Whether or not they were saved, the settings are in effect.
     background::show_tray(&app, run_in_background);
+    background::follow_language(&app, language);
+    settings_window::follow_language(&app, language);
     watch_double_copies(&app, double_copy);
     applied
 }

@@ -496,8 +496,8 @@ fn start_engine(settings: &Settings, dirs: &Dirs) -> Result<Engine, String> {
         engine::choose_model(&models, settings.model.as_deref()).map_err(|err| {
             match err.kind() {
                 io::ErrorKind::NotFound => format!(
-                    "no model in {}\nOpen tiny-translator and get one with 設定 → モデルを入手 \
-                     (Settings → Get the model), or put a PLaMo 3 Translate GGUF there.",
+                    "no model in {}\nOpen tiny-translator and get one with Settings → Get a model \
+                     (設定 → モデルを入手), or put a PLaMo 3 Translate GGUF there.",
                     models.display()
                 ),
                 _ => format!("could not look for a model in {}: {err}", models.display()),
