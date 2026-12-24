@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayLanguage, t } from "./lib/display-language.svelte";
   import { LICENCE, LICENCE_LANGUAGE_OPTIONS, type LicenceLanguage } from "./lib/models";
   import Select from "./lib/ui/Select.svelte";
 
@@ -9,16 +10,18 @@
 
   let { labelledby }: Props = $props();
 
-  let language = $state<string>("ja");
+  // Where the reading starts, not a choice that follows the display language: the user may have picked
+  // the other text already.
+  let language = $state<string>(displayLanguage());
   let text = $derived(LICENCE.texts[language as LicenceLanguage] ?? LICENCE.texts.ja);
 </script>
 
 <div class="body">
-  <Select label="言語" options={LICENCE_LANGUAGE_OPTIONS} bind:value={language} />
+  <Select label={t().licence.language} options={LICENCE_LANGUAGE_OPTIONS} bind:value={language} />
   <!-- Focusable so the text can be scrolled from the keyboard. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="text" role="region" aria-labelledby={labelledby} tabindex="0">{text}</div>
-  <p class="hint">{LICENCE.revised}。入手できるモデルと同じコミットにある条文です。</p>
+  <div class="text" role="region" aria-labelledby={labelledby} tabindex="0" lang={language}>{text}</div>
+  <p class="hint">{t().licence.revised}</p>
 </div>
 
 <style lang="scss">

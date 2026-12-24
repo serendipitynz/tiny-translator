@@ -7,17 +7,19 @@
     appearanceNotice,
     applyAppearance,
     appearanceToStore,
-    FAMILY_OPTIONS,
-    MODE_OPTIONS,
+    familyOptions,
+    modeOptions,
     readAppearance,
     type StoredAppearance,
     tellAppearanceChanged,
     writeAppearance,
   } from "./lib/appearance";
   import { allowsContextMenu } from "./lib/contextmenu";
+  import { t, type Told } from "./lib/display-language.svelte";
   import { type EngineStatus, watchEngine } from "./lib/engine";
-  import { LANGUAGE_OPTIONS } from "./lib/languages";
+  import { languageOptions } from "./lib/languages";
   import {
+    displayLanguageOptions,
     engineMemory,
     engineStateLabel,
     type FileState,
@@ -52,7 +54,7 @@
   import Select from "./lib/ui/Select.svelte";
   import TextArea from "./lib/ui/TextArea.svelte";
   import Toast from "./lib/ui/Toast.svelte";
-  import { checkForUpdate, checkWords, type UpdateState, watchUpdate } from "./lib/update";
+  import { checkForUpdate, type CheckResult, checkWords, type UpdateState, watchUpdate } from "./lib/update";
   import LicenceModal from "./LicenceModal.svelte";
   import ModelFetchModal from "./ModelFetchModal.svelte";
   import UpdateNotice from "./UpdateNotice.svelte";
@@ -68,7 +70,7 @@
   let saved = $state<Settings | null>(null);
   let file = $state<FileState>({ state: "read" });
   /** Why the settings could not be read; the form is not drawn without them. */
-  let loadFailure = $state<string | null>(null);
+  let loadFailure = $state<Told | null>(null);
   /** The stored languages as read, for saying which of them the selectors do not list. */
   let storedLanguages = $state<Settings | null>(null);
 
@@ -83,6 +85,7 @@
   let doubleCopy = $state(false);
   let hideDockIcon = $state(false);
   let cmdQNotice = $state(true);
+  let displayLanguage = $state("auto");
 
   /**
    * Only macOS has a Dock to take the icon out of while 常駐 hides the window, and a Cmd+Q that closes
@@ -110,7 +113,7 @@
   }
 
   let models = $state<Models | null>(null);
-  let modelsFailure = $state<string | null>(null);
+  let modelsFailure = $state<Told | null>(null);
   /** The model selector's value; "" until the list has been read. */
   let modelValue = $state("");
   /** What the selector showed when the list arrived: left there, the saved choice stays as it was (null included). */
@@ -131,7 +134,7 @@
   let memory = $state<number | null>(null);
 
   let saving = $state(false);
-  let saveFailure = $state<string | null>(null);
+  let saveFailure = $state<Told | null>(null);
   let confirmingDiscard = $state(false);
   let sections: HTMLElement;
   let fileNoticeDismissed = $state(false);
@@ -170,8 +173,9 @@
       doubleCopy = settings.doubleCopy;
       hideDockIcon = settings.hideDockIcon;
       cmdQNotice = settings.cmdQNotice;
+      displayLanguage = settings.displayLanguage;
     } catch (error) {
-      loadFailure = `設定を読み込めませんでした: ${error}`;
+      loadFailure = () => t().settings.loadFailed(`${error}`);
       return;
     }
     await readModels();
@@ -190,7 +194,7 @@
         modelValue = modelShown;
       }
     } catch (error) {
-      modelsFailure = `モデルの一覧を読み込めませんでした: ${error}`;
+      modelsFailure = () => t().settings.modelsFailed(`${error}`);
     }
   }
 
@@ -214,8 +218,9 @@
 
   let checking = $state(false);
   /** What the last 今すぐ確認 found, when the update notice does not say it. */
-  let checkResult = $state<string | null>(null);
-  let checkFailure = $state<string | null>(null);
+  let checkResult = $state<CheckResult | null>(null);
+  let checkFailure = $state<Told | null>(null);
+  let checkResultWords = $derived(checkResult === null ? null : checkWords(checkResult));
 
   // doc-1 §14: asked whenever pressed, whatever the setting and however recently the app asked.
   async function checkNow() {
@@ -223,20 +228,21 @@
     checkResult = null;
     checkFailure = null;
     try {
-      checkResult = checkWords(await checkForUpdate(true));
-      if (checkResult !== null) {
-        announce(checkResult);
+      checkResult = await checkForUpdate(true);
+      const words = checkWords(checkResult);
+      if (words !== null) {
+        announce(words);
       }
     } catch (error) {
-      checkFailure = `新しいバージョンを確認できませんでした: ${error}`;
-      announce(checkFailure);
+      checkFailure = () => t().settings.checkFailed(`${error}`);
+      announce(checkFailure());
     } finally {
       checking = false;
     }
   }
 
   let checkBlocker = $derived(
-    update.phase === "downloading" || update.phase === "installing" ? "更新が終わるまで確認できません" : null,
+    update.phase === "downloading" || update.phase === "installing" ? t().settings.checkWhileUpdating : null,
   );
 
   $effect(() => watchEngine((status) => (engine = status)));
@@ -284,6 +290,7 @@
           doubleCopy,
           hideDockIcon,
           cmdQNotice,
+          displayLanguage,
         },
   );
   let appearance = $derived<Appearance>({ family, mode });
@@ -291,7 +298,11 @@
   let dirty = $derived(saved !== null && pending !== null && (!sameSettings(pending, saved) || appearanceChanged));
 
   let blocker = $derived(
-    pending === null ? (loadFailure === null ? "設定を読み込んでいます" : "設定を読み込めませんでした") : saveBlocker(pending),
+    pending === null
+      ? loadFailure === null
+        ? t().settings.loading
+        : t().settings.loadFailedShort
+      : saveBlocker(pending),
   );
 
   let fileWords = $derived(fileNoticeDismissed ? null : fileNotice(file));
@@ -311,12 +322,12 @@
     const chosen = appearance;
     saving = true;
     saveFailure = null;
-    const failures: string[] = [];
+    const failures: Told[] = [];
     try {
       await saveSettings(settings);
       file = { state: "read" };
     } catch (error) {
-      failures.push(`設定を保存できませんでした。この起動の間だけ、選んだ設定で動きます。(${error})`);
+      failures.push(() => t().settings.saveFailed(`${error}`));
     }
     if (appearanceToStore(chosen, shownAppearance, appearanceUnstored)) {
       // Drawn whether or not it is stored: the user chose a scheme, not a save (doc-7 §5.3).
@@ -334,7 +345,7 @@
       if (stored) {
         storedAppearance = { appearance: chosen, state: "read", stored: { ...chosen } };
       } else {
-        failures.push("配色の選択を保存できませんでした。この起動の間だけ、選んだ配色で表示します。");
+        failures.push(() => t().settings.appearanceSaveFailed);
       }
       shownAppearance = chosen;
     }
@@ -350,8 +361,8 @@
       return;
     }
     // doc-9 §6.6: a failed run leaves the window open with what was chosen, and says so in it.
-    saveFailure = failures.join(" ");
-    announce(saveFailure);
+    saveFailure = () => failures.map((words) => words()).join(" ");
+    announce(saveFailure());
     // Shown at the top of the body, which the press on 保存 below may have scrolled out of view; the
     // focus stays where it is (doc-8 §5.8).
     await tick();
@@ -363,11 +374,11 @@
   // not asked here: Rust hides or destroys this window with it (doc-1 §8.5).
   function requestClose() {
     if (saving) {
-      announce("保存が終わるまで閉じられません");
+      announce(t().settings.closeWhileSaving);
       return;
     }
     if (fetching) {
-      announce("モデルの入手を停止すると閉じられます");
+      announce(t().settings.closeWhileFetching);
       return;
     }
     if (dirty) {
@@ -439,13 +450,13 @@
 
   function engineLine(status: EngineStatus | null, bytes: number | null): string {
     if (status === null) {
-      return "状態を読み込んでいます";
+      return t().settings.engineReading;
     }
-    const state = `状態: ${engineStateLabel(status.state)}`;
+    const state = engineStateLabel(status.state);
     if (status.state === "stopped") {
-      return `${state} (メモリを使っていません)`;
+      return t().settings.engineStopped(state);
     }
-    return bytes === null ? state : `${state}・メモリ使用量の目安: ${sizeLabel(bytes)}`;
+    return t().settings.engineRunning(state, bytes === null ? null : sizeLabel(bytes));
   }
 </script>
 
@@ -453,16 +464,16 @@
 
 <!-- Out of sight: the window's title bar already says 設定, but the page keeps a top-level heading
      above the panels' own. -->
-<h1 class="visually-hidden">設定</h1>
+<h1 class="visually-hidden">{t().settings.heading}</h1>
 
 <main>
   <div class="body">
     <div class="sections" bind:this={sections}>
       {#if loadFailure !== null}
-        <Notice level="failure" words={loadFailure} />
+        <Notice level="failure" words={loadFailure()} />
       {/if}
       {#if saveFailure !== null}
-        <Notice level="failure" words={saveFailure} />
+        <Notice level="failure" words={saveFailure()} />
       {/if}
       {#if fileWords !== null}
         <Notice
@@ -473,100 +484,94 @@
       {/if}
 
       {#if saved !== null}
-        <Panel heading="翻訳の向き">
+        <Panel heading={t().settings.direction}>
           {#snippet children()}
             <div class="fields">
               {#if unlistedLanguages !== null}
                 <Notice level="info" words={unlistedLanguages} />
               {/if}
-              <Select label="第一優先言語" options={LANGUAGE_OPTIONS} bind:value={firstLanguage} />
-              <Select label="第二優先言語" options={LANGUAGE_OPTIONS} bind:value={secondLanguage} />
-              <p class="hint">
-                翻訳先が「自動 (優先順位)」のとき、原文が第一優先言語なら第二優先言語へ、それ以外なら第一優先言語へ翻訳します。
-              </p>
+              <Select label={t().settings.firstLanguage} options={languageOptions()} bind:value={firstLanguage} />
+              <Select label={t().settings.secondLanguage} options={languageOptions()} bind:value={secondLanguage} />
+              <p class="hint">{t().settings.directionHint}</p>
             </div>
           {/snippet}
         </Panel>
 
-        <Panel heading="翻訳エンジン">
+        <Panel heading={t().settings.engine}>
           {#snippet children()}
             <div class="fields">
               <!-- doc-1 §4.5: polite, so a load finishing while the user is elsewhere in the form is still heard. -->
               <p class="engine" aria-live="polite">{engineLine(engine, memory)}</p>
               {#if engine?.error}
-                <Notice level="degraded" words={`翻訳エンジンを起動できませんでした: ${engine.error}`} />
+                <Notice level="degraded" words={t().settings.engineFailed(engine.error)} />
               {/if}
               {#if modelsFailure !== null}
-                <Notice level="failure" words={modelsFailure} />
+                <Notice level="failure" words={modelsFailure()} />
               {:else if models !== null && models.models.length === 0}
-                <Notice
-                  level="degraded"
-                  words={`モデルの GGUF がありません。モデルを入手するか、${models.dir} に置くと、次の翻訳から使えます。`}
-                />
+                <Notice level="degraded" words={t().settings.noModel(models.dir)} />
               {:else if models !== null}
                 {#if missingModel !== null}
-                  <Notice
-                    level="info"
-                    words={`保存されているモデル「${missingModel}」が見つからないため、${models.chosen ?? "既定のモデル"} を使っています。`}
-                  />
+                  <Notice level="info" words={t().settings.missingModel(missingModel, models.chosen)} />
                 {/if}
-                <Select label="モデル" options={modelOptions(models.models, missingModel)} bind:value={modelValue} />
-                <p class="hint">
-                  {models.dir} にある GGUF から選びます。括弧の中のサイズが、読み込んだときのメモリ使用量の目安です。保存すると、翻訳エンジンが選んだモデルを読み込み直します。
-                </p>
+                <Select
+                  label={t().settings.model}
+                  options={modelOptions(models.models, missingModel)}
+                  bind:value={modelValue}
+                />
+                <p class="hint">{t().settings.modelHint(models.dir)}</p>
               {/if}
               {#if models !== null}
-                <Button label="モデルを入手" onpress={() => (fetchOpen = true)} />
+                <Button label={t().settings.getModel} onpress={() => (fetchOpen = true)} />
               {/if}
               <Select
-                label="自動解放までの時間"
+                label={t().settings.idleRelease}
                 options={idleReleaseOptions(Number(idleRelease))}
                 bind:value={idleRelease}
               />
-              <p class="hint">最後の翻訳からこの時間が過ぎると翻訳エンジンを終了し、使っていたメモリを返します。次の翻訳で起動し直します。</p>
+              <p class="hint">{t().settings.idleReleaseHint}</p>
             </div>
           {/snippet}
         </Panel>
 
-        <Panel heading="翻訳メモリ">
+        <Panel heading={t().settings.translationMemory}>
           {#snippet children()}
             <div class="fields">
               <Checkbox
-                label="以前の訳文を使う"
-                description="同じモデルで以前に訳した文と同じ文には、翻訳履歴にある訳文を使います。翻訳が速くなり、訳語もそろいます。使った箇所は訳文の下に件数で示し、1 件ずつ訳し直せます。翻訳履歴から削除した翻訳の訳文は使いません。"
+                label={t().settings.reuse}
+                description={t().settings.reuseDescription}
                 bind:checked={translationMemory}
               />
             </div>
           {/snippet}
         </Panel>
 
-        <Panel heading="起動と終了">
+        <Panel heading={t().settings.startup}>
           {#snippet children()}
             <div class="fields">
               <Checkbox
-                label="起動時にクリップボードを翻訳する"
-                description="起動したときと、起動中のアプリをもう一度開いたときに、クリップボードの文字列を原文に入れて翻訳します。"
+                label={t().settings.launchClipboard}
+                description={t().settings.launchClipboardDescription}
                 bind:checked={launchClipboard}
               />
               <Checkbox
-                label="2 回コピーで翻訳する"
+                label={t().settings.doubleCopy}
                 description={descriptions.doubleCopy}
                 bind:checked={doubleCopy}
               />
               <Checkbox
-                label="ウィンドウを閉じても常駐する"
+                label={t().settings.runInBackground}
                 description={descriptions.runInBackground}
                 bind:checked={runInBackground}
               />
               {#if macos && runInBackground}
                 <Checkbox
-                  label="常駐中は Dock にアイコンを出さない"
-                  description="ウィンドウを閉じている間は、Dock にもメニューバーにもアイコンを出しません。開き直すには、Finder か Spotlight からアプリをもう一度開くか、2 回コピーで翻訳します。終了するには、開き直してから Option+Cmd+Q を押します。"
+                  label={t().settings.hideDockIcon}
+                  description={t().settings.hideDockIconDescription}
                   bind:checked={hideDockIcon}
                 />
                 <Checkbox
-                  label="Cmd+Q を押したときの注意を表示する"
-                  description="Cmd+Q は、Cmd+W と同じくウィンドウを閉じます。そのときに、アプリを終了する方法を知らせます。"
+                  label={t().settings.cmdQNotice}
+                  description={t().settings.cmdQNoticeDescription}
                   bind:checked={cmdQNotice}
                 />
               {/if}
@@ -574,46 +579,61 @@
           {/snippet}
         </Panel>
 
-        <Panel heading="翻訳しないキー">
+        <Panel heading={t().settings.untranslatedKeys}>
           {#snippet children(headingId)}
             <div class="keys">
-              <TextArea bind:value={keysText} labelledby={headingId} placeholder="1 行に 1 つ (例: id)" />
+              <TextArea
+                bind:value={keysText}
+                labelledby={headingId}
+                placeholder={t().settings.untranslatedKeysPlaceholder}
+              />
             </div>
           {/snippet}
         </Panel>
-        <p class="hint keys-hint">
-          JSON・ARB・.strings を翻訳するとき、ここに書いた名前のキーの値は訳さずに残します。キーの名前が完全に一致すれば、どの深さでも残し、値が配列やオブジェクトなら中身もすべて残します。
-        </p>
+        <p class="hint keys-hint">{t().settings.untranslatedKeysHint}</p>
 
-        <Panel heading="更新">
+        <Panel heading={t().settings.updates}>
           {#snippet children()}
             <div class="fields">
               {#if version !== null}
-                <p class="version">このバージョン: {version}</p>
+                <p class="version">{t().settings.version(version)}</p>
               {/if}
               {#if update.phase !== "none"}
                 <div class="update-state"><UpdateNotice state={update} /></div>
               {/if}
               <Checkbox
-                label="新しいバージョンを自動で確認する"
-                description="起動したときに 1 日 1 回まで、GitHub から新しいバージョンの情報を取得します。翻訳する文や設定は送りません。新しいバージョンがあれば画面でお知らせし、更新するかはそのときに選べます。"
+                label={t().settings.updateCheck}
+                description={t().settings.updateCheckDescription}
                 bind:checked={updateCheck}
               />
               {#if checkFailure !== null}
-                <Notice level="failure" words={checkFailure} />
+                <Notice level="failure" words={checkFailure()} />
               {/if}
               <div class="check">
                 <Button
-                  label="今すぐ確認"
-                  busyLabel="確認中…"
+                  label={t().settings.checkNow}
+                  busyLabel={t().settings.checking}
                   busy={checking}
                   disabledReason={checkBlocker}
                   onpress={checkNow}
                 />
-                {#if checkResult !== null}
-                  <p class="hint">{checkResult}</p>
+                {#if checkResultWords !== null}
+                  <p class="hint">{checkResultWords}</p>
                 {/if}
               </div>
+            </div>
+          {/snippet}
+        </Panel>
+
+        <Panel heading={t().settings.displayLanguage}>
+          {#snippet children()}
+            <div class="fields">
+              <Select
+                label={t().settings.displayLanguage}
+                labelHidden
+                options={displayLanguageOptions()}
+                bind:value={displayLanguage}
+              />
             </div>
           {/snippet}
         </Panel>
@@ -621,7 +641,7 @@
 
       <!-- doc-9 §7: the panel 外観 holds the two axes and what doc-7 §5 says about them. Both families
            carry both sides, so the mode never narrows and the group needs no 説明域 here. -->
-      <Panel heading="外観">
+      <Panel heading={t().settings.appearance}>
         {#snippet children()}
           <div class="fields">
             {#if appearanceWords !== null}
@@ -631,20 +651,20 @@
                 ondismiss={appearanceWords.level === "info" ? () => (appearanceNoticeDismissed = true) : undefined}
               />
             {/if}
-            <Select label="配色系統" options={FAMILY_OPTIONS} bind:value={family} />
-            <Select label="明暗" options={MODE_OPTIONS} bind:value={mode} />
+            <Select label={t().settings.colorFamily} options={familyOptions()} bind:value={family} />
+            <Select label={t().settings.colorMode} options={modeOptions()} bind:value={mode} />
           </div>
         {/snippet}
       </Panel>
 
       <!-- doc-1 §10.3's D1 and D2: last in the settings, which the settings button always reaches, and drawn
            whether or not the settings could be read. -->
-      <Panel heading="ライセンス">
+      <Panel heading={t().settings.licence}>
         {#snippet children()}
           <div class="fields">
             <p class="built-with">Built with PLaMo</p>
-            <p class="hint">翻訳に使うモデル PLaMo 3 Translate は、Preferred Networks の PLaMo Community License で提供されています。</p>
-            <Button label="ライセンスを表示" onpress={() => (licenceOpen = true)} />
+            <p class="hint">{t().settings.licenceBody}</p>
+            <Button label={t().settings.showLicence} onpress={() => (licenceOpen = true)} />
           </div>
         {/snippet}
       </Panel>
@@ -653,8 +673,15 @@
 
   <!-- doc-9 §6.6's 操作域, kept from the modal: at the end, cancel first, then the operation that runs. -->
   <footer class="actions">
-    <Button label="キャンセル" disabledReason={saving ? "保存が終わるまで取り消せません" : null} onpress={requestClose} />
-    <Button label="保存" busyLabel="保存中…" variant="primary" busy={saving} disabledReason={blocker} onpress={save} />
+    <Button label={t().cancel} disabledReason={saving ? t().settings.cancelWhileSaving : null} onpress={requestClose} />
+    <Button
+      label={t().settings.save}
+      busyLabel={t().settings.saving}
+      variant="primary"
+      busy={saving}
+      disabledReason={blocker}
+      onpress={save}
+    />
   </footer>
 </main>
 
@@ -675,12 +702,12 @@
 {/if}
 
 {#if confirmingDiscard}
-  <Modal heading="変更を破棄しますか" onclose={() => (confirmingDiscard = false)}>
-    <p class="confirm">設定の変更をまだ保存していません。破棄すると、変更前の設定のままになります。</p>
+  <Modal heading={t().settings.discardHeading} onclose={() => (confirmingDiscard = false)}>
+    <p class="confirm">{t().settings.discardBody}</p>
     {#snippet actions()}
       <!-- doc-9 §5.7: the default is to stay, so the focus starts there. -->
-      <Button label="編集に戻る" autofocus onpress={() => (confirmingDiscard = false)} />
-      <Button label="破棄して閉じる" variant="danger" onpress={closeWindow} />
+      <Button label={t().settings.keepEditing} autofocus onpress={() => (confirmingDiscard = false)} />
+      <Button label={t().settings.discard} variant="danger" onpress={closeWindow} />
     {/snippet}
   </Modal>
 {/if}

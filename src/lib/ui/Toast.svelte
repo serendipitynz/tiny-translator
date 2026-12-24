@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { t } from "../display-language.svelte";
   import Icon from "../icons/Icon.svelte";
   import { announce } from "./announce";
   import IconButton from "./IconButton.svelte";
@@ -153,7 +154,7 @@
       >
         <span class="figure"><Icon name="circle-check" /></span>
         <p id={bodyId} class="body">{toast.body}</p>
-        <span class="close"><IconButton icon="x" label="通知を閉じる" onpress={close} /></span>
+        <span class="close"><IconButton icon="x" label={t().dismissToast} onpress={close} /></span>
       </div>
     {/key}
   {/if}

@@ -1,3 +1,4 @@
+import { t } from "./display-language.svelte";
 import type { ReusedUnit } from "./translate";
 
 /** 以前の訳文 used in the translation on the screen: one 翻訳単位 that 翻訳メモリ gave (doc-1 §9). */
@@ -22,17 +23,16 @@ export function translatedAgain(units: readonly EarlierUnit[], unit: number, tra
 /** 「以前の訳文: 3 件」, with how many of them were translated again since. */
 export function earlierCountLabel(units: readonly EarlierUnit[]): string {
   const again = units.filter((unit) => unit.again !== null).length;
-  const label = `以前の訳文: ${units.length} 件`;
-  return again === 0 ? label : `${label} (訳し直し済み ${again} 件)`;
+  return again === 0 ? t().earlier.count(units.length) : t().earlier.countWithAgain(units.length, again);
 }
 
 /** What a part says about having been translated again; the model gives the same text for the same prompt. */
 export function againLabel(again: EarlierUnit["again"]): string | null {
   switch (again) {
     case "changed":
-      return "訳し直しました";
+      return t().earlier.changed;
     case "same":
-      return "訳し直しましたが、同じ訳文になりました";
+      return t().earlier.same;
     default:
       return null;
   }

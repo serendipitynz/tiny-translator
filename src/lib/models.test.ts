@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type CatalogModel, catalogOptions, firstChoice, LICENCE, progressReadout } from "./models";
+import { en } from "./words/en";
+import { ja } from "./words/ja";
 
 const model = (size: string, bytes: number, present = false): CatalogModel => ({
   name: `plamo-3-translate-${size.toLowerCase()}-Q4_K_M.gguf`,
@@ -57,5 +59,11 @@ describe("LICENCE", () => {
     expect(LICENCE.texts.ja.startsWith("PLaMoコミュニティライセンス契約")).toBe(true);
     expect(LICENCE.texts.ja.trimEnd().endsWith("2026 年 11 月 9 日改定")).toBe(true);
     expect(LICENCE.texts.en.startsWith("PLaMo Community License Agreement")).toBe(true);
+    expect(LICENCE.texts.en.trimEnd().endsWith("Revised on November 9, 2026")).toBe(true);
+  });
+
+  it("is told to be of that revision in both display languages", () => {
+    expect(ja.licence.revised).toContain("2026 年 11 月 9 日改定");
+    expect(en.licence.revised).toContain("Revised on November 9, 2026");
   });
 });

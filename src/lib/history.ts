@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { AUTO, languageName, SOURCE_OPTIONS, TARGET_OPTIONS } from "./languages";
-import type { SelectOption } from "./ui/Select.svelte";
+import { t } from "./display-language.svelte";
+import { AUTO, isListedLanguage, languageName } from "./languages";
 
 /** One translation in 翻訳履歴, as `history_search` in `src-tauri/src/lib.rs` answers it. */
 export interface HistoryEntry {
@@ -45,8 +45,8 @@ export interface Restored {
   targetLanguage: string;
 }
 
-function selectable(options: readonly SelectOption[], code: string | null): string {
-  return code !== null && options.some((option) => option.value === code) ? code : AUTO;
+function selectable(code: string | null): string {
+  return code !== null && isListedLanguage(code) ? code : AUTO;
 }
 
 /**
@@ -58,14 +58,14 @@ export function restore(entry: HistoryEntry): Restored {
   return {
     source: entry.sourceText,
     target: entry.translation,
-    sourceLanguage: selectable(SOURCE_OPTIONS, entry.sourceLang),
-    targetLanguage: selectable(TARGET_OPTIONS, entry.targetLang),
+    sourceLanguage: selectable(entry.sourceLang),
+    targetLanguage: selectable(entry.targetLang),
   };
 }
 
 /** The direction of a saved translation, as 「英語 → 日本語」, or 「判定なし → 日本語」. */
 export function directionLabel(entry: Pick<HistoryEntry, "sourceLang" | "targetLang">): string {
-  const source = entry.sourceLang === null ? "判定なし" : languageName(entry.sourceLang);
+  const source = entry.sourceLang === null ? t().history.undetermined : languageName(entry.sourceLang);
   return `${source} → ${languageName(entry.targetLang)}`;
 }
 
@@ -90,9 +90,9 @@ export function searchTerms(query: string): string[] {
 export function emptyListWords(query: string): string {
   const terms = searchTerms(query);
   if (terms.length === 0) {
-    return "翻訳履歴はまだありません。翻訳が終わるたびにここへ保存されます。";
+    return t().history.empty;
   }
-  return `${terms.map((term) => `「${term}」`).join("と")}を含む翻訳はありません。`;
+  return t().history.nothingFound(terms);
 }
 
 // Long enough to tell translations apart by their first words, short enough to read aloud in a row.

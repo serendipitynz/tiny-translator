@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./lib/display-language.svelte";
   import { againLabel, type EarlierUnit } from "./lib/earlier";
   import Button from "./lib/ui/Button.svelte";
   import Modal from "./lib/ui/Modal.svelte";
@@ -9,24 +10,25 @@
     running: number | null;
     /** Why the last part could not be translated again, told above the list. */
     failure: string | null;
+    /** The languages of the originals and of the translations, when they are known. */
+    sourceLang?: string;
+    targetLang?: string;
     onretranslate: (unit: EarlierUnit) => void;
     onclose: () => void;
   }
 
-  let { units, running, failure, onretranslate, onclose }: Props = $props();
+  let { units, running, failure, sourceLang, targetLang, onretranslate, onclose }: Props = $props();
 
   function blocker(unit: EarlierUnit): string | null {
-    return running !== null && running !== unit.unit ? "ほかの箇所を訳し直しています" : null;
+    return running !== null && running !== unit.unit ? t().earlier.otherRunning : null;
   }
 </script>
 
 <!-- doc-1 §9: which parts of the translation on the screen 翻訳メモリ gave, and the way to have the
      model translate one of them again. -->
-<Modal heading="以前の訳文" {onclose}>
+<Modal heading={t().earlier.heading} {onclose}>
   <div class="content">
-    <p class="hint">
-      以前に同じモデルで訳した文と同じ文には、翻訳履歴にある訳文を使いました。前後の文に合わないものは、1 件ずつ訳し直せます。訳し直した訳文は翻訳履歴にも保存し、次からはそちらを使います。
-    </p>
+    <p class="hint">{t().earlier.hint}</p>
     {#if failure !== null}
       <p class="failure">{failure}</p>
     {/if}
@@ -34,15 +36,15 @@
       {#each units as unit (unit.unit)}
         <li>
           <div class="texts">
-            <p class="original">{unit.original}</p>
-            <p class="translation">{unit.translation}</p>
+            <p class="original" lang={sourceLang}>{unit.original}</p>
+            <p class="translation" lang={targetLang}>{unit.translation}</p>
             {#if unit.again !== null}
               <p class="hint">{againLabel(unit.again)}</p>
             {/if}
           </div>
           <Button
-            label="訳し直す"
-            busyLabel="訳し直し中…"
+            label={t().earlier.retranslate}
+            busyLabel={t().earlier.retranslating}
             context={unit.original}
             busy={running === unit.unit}
             disabledReason={blocker(unit)}
@@ -54,7 +56,7 @@
   </div>
 
   {#snippet actions()}
-    <Button label="閉じる" onpress={onclose} />
+    <Button label={t().close} onpress={onclose} />
   {/snippet}
 </Modal>
 

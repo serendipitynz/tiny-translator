@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from "../display-language.svelte";
   import type { IconName } from "../icons/lucide";
   import Icon from "../icons/Icon.svelte";
   import IconButton from "./IconButton.svelte";
@@ -19,23 +20,21 @@
 
   // doc-9 §6.4: each level has a figure of its own, so the levels are not told apart by colour alone
   // (degraded and a warning share the warning colour).
-  const FIGURES: Record<NoticeLevel, { icon: IconName; name: string }> = {
-    failure: { icon: "circle-x", name: "失敗" },
-    degraded: { icon: "ban", name: "使えない機能があります" },
-    info: { icon: "info", name: "お知らせ" },
+  const FIGURES: Record<NoticeLevel, IconName> = {
+    failure: "circle-x",
+    degraded: "ban",
+    info: "info",
   };
-
-  let figure = $derived(FIGURES[level]);
 </script>
 
 <!-- Only a failure interrupts the reading (role="alert"); the rest wait their turn. The caller announces
      a notice that appears after the screen is up, since a status that is there from the start is read
      with the rest of it. -->
 <div class="notice" data-level={level} role={level === "failure" ? "alert" : "status"}>
-  <span class="figure" role="img" aria-label={figure.name}><Icon name={figure.icon} /></span>
+  <span class="figure" role="img" aria-label={t().notice[level]}><Icon name={FIGURES[level]} /></span>
   <p class="words">{words}</p>
   {#if level === "info" && ondismiss}
-    <span class="close"><IconButton icon="x" label="お知らせを閉じる" onpress={ondismiss} /></span>
+    <span class="close"><IconButton icon="x" label={t().notice.dismiss} onpress={ondismiss} /></span>
   {/if}
 </div>
 

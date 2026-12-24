@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { t } from "../display-language.svelte";
   import IconButton from "./IconButton.svelte";
 
   interface Props {
@@ -106,7 +107,7 @@
   >
     <header class="head">
       <h2 id={headingId}>{heading}</h2>
-      <IconButton icon="x" label="閉じる" disabledReason={closeBlocker} onpress={close} />
+      <IconButton icon="x" label={t().close} disabledReason={closeBlocker} onpress={close} />
     </header>
     <div class="body">{@render children()}</div>
     <footer class="actions">{@render actions()}</footer>

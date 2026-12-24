@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { t } from "./display-language.svelte";
 
 /** What `update_state` returns and `update-state` carries (`src-tauri/src/update.rs`). */
 export type UpdateState =
@@ -70,13 +71,13 @@ export function watchUpdate(onChange: (state: UpdateState) => void): () => void 
 export function updateWords(state: UpdateState): string | null {
   switch (state.phase) {
     case "available":
-      return `新しいバージョン ${state.version} があります。更新するとアプリを再起動します。`;
+      return t().update.available(state.version);
     case "downloading":
-      return `新しいバージョン ${state.version} をダウンロードしています`;
+      return t().update.downloading(state.version);
     case "installing":
-      return `新しいバージョン ${state.version} に入れ替えています。終わるとアプリを再起動します。`;
+      return t().update.installing(state.version);
     case "failed":
-      return `新しいバージョン ${state.version} に更新できませんでした。今のバージョンのまま使えます。(${state.reason})`;
+      return t().update.failed(state.version, state.reason);
     default:
       return null;
   }
@@ -84,5 +85,5 @@ export function updateWords(state: UpdateState): string | null {
 
 /** What 今すぐ確認 reports beside its button, or null when the update notice says it instead. */
 export function checkWords(result: CheckResult): string | null {
-  return result === "none" ? "最新のバージョンです" : null;
+  return result === "none" ? t().settings.upToDate : null;
 }

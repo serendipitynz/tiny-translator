@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
+import { t } from "./display-language.svelte";
 import type { EngineState } from "./engine";
 import { listenWhileMounted, MAIN_WINDOW } from "./events";
 import { DEFAULT_PRIORITIES, isListedLanguage, type Priorities } from "./languages";
@@ -30,6 +31,8 @@ export interface Settings {
   hideDockIcon: boolean;
   /** Whether Cmd+Q, which closes the window on macOS, tells how to end the app while 常駐 is on (doc-1 §5.1). */
   cmdQNotice: boolean;
+  /** 表示言語 (doc-1 §8.6): "ja", "en", or "auto" for the OS's. */
+  displayLanguage: string;
 }
 
 /** How `settings.json` stood when it was read at launch, or after the last save. */
@@ -168,7 +171,16 @@ export function keysFromText(text: string): string[] {
 const IDLE_RELEASE_CHOICES = [1, 3, 5, 10, 15, 30, 60, 0];
 
 export function idleReleaseLabel(minutes: number): string {
-  return minutes === 0 ? "解放しない" : `${minutes} 分`;
+  return minutes === 0 ? t().settings.neverRelease : t().settings.minutes(minutes);
+}
+
+/** The choices for 表示言語. Each language is named in itself, for whoever cannot read the one shown now. */
+export function displayLanguageOptions(): SelectOption[] {
+  return [
+    { value: "auto", label: t().settings.followOs },
+    { value: "ja", label: "日本語" },
+    { value: "en", label: "English" },
+  ];
 }
 
 /** The choices for 自動解放までの時間, with a stored value outside them kept as one more. */
@@ -176,7 +188,7 @@ export function idleReleaseOptions(current: number): SelectOption[] {
   const minutes = IDLE_RELEASE_CHOICES.includes(current) ? IDLE_RELEASE_CHOICES : [...IDLE_RELEASE_CHOICES, current];
   return minutes.map((value) => ({
     value: String(value),
-    label: value === 10 ? `${idleReleaseLabel(value)} (既定)` : idleReleaseLabel(value),
+    label: value === 10 ? t().settings.byDefault(idleReleaseLabel(value)) : idleReleaseLabel(value),
   }));
 }
 
@@ -184,9 +196,9 @@ export function idleReleaseOptions(current: number): SelectOption[] {
 export function sizeLabel(bytes: number): string {
   const gib = bytes / 1024 ** 3;
   if (gib >= 1) {
-    return `約 ${gib.toFixed(1)} GB`;
+    return t().settings.size(`${gib.toFixed(1)} GB`);
   }
-  return `約 ${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+  return t().settings.size(`${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`);
 }
 
 /**
@@ -197,19 +209,13 @@ export function sizeLabel(bytes: number): string {
 export function modelOptions(models: readonly ModelFile[], selected: string | null): SelectOption[] {
   const options = models.map((model) => ({ value: model.name, label: `${model.name} (${sizeLabel(model.bytes)})` }));
   if (selected !== null && !models.some((model) => model.name === selected)) {
-    options.push({ value: selected, label: `${selected} (見つかりません)` });
+    options.push({ value: selected, label: t().settings.modelNotFound(selected) });
   }
   return options;
 }
 
-const ENGINE_STATE_LABELS: Record<EngineState, string> = {
-  stopped: "停止中",
-  loading: "読み込み中",
-  ready: "待機中",
-};
-
 export function engineStateLabel(state: EngineState): string {
-  return ENGINE_STATE_LABELS[state];
+  return t().settings.engineStates[state];
 }
 
 export function sameSettings(a: Settings, b: Settings): boolean {
@@ -225,6 +231,7 @@ export function sameSettings(a: Settings, b: Settings): boolean {
     a.doubleCopy === b.doubleCopy &&
     a.hideDockIcon === b.hideDockIcon &&
     a.cmdQNotice === b.cmdQNotice &&
+    a.displayLanguage === b.displayLanguage &&
     a.untranslatedKeys.length === b.untranslatedKeys.length &&
     a.untranslatedKeys.every((key, index) => key === b.untranslatedKeys[index])
   );
@@ -252,7 +259,7 @@ export function followCmdQNotice(
 export function saveBlocker(settings: Settings): string | null {
   if (settings.firstLanguage === settings.secondLanguage) {
     // 優先順位による翻訳先の決定 (doc-1 §6.2) would translate a text in the first language into itself.
-    return "第一優先言語と第二優先言語には別の言語を選んでください";
+    return t().settings.samePriorities;
   }
   return null;
 }
@@ -263,17 +270,17 @@ export function fileNotice(file: FileState): { level: "info" | "degraded"; words
     case "moved":
       return {
         level: "info",
-        words: `設定ファイルを読めなかったため、既定の設定で起動しました。読めなかったファイルは ${file.path} に移してあります。`,
+        words: t().settings.fileMoved(file.path),
       };
     case "unmovable":
       return {
         level: "degraded",
-        words: `設定ファイルを読めず、別の名前に移すこともできませんでした。ファイルを上書きしないよう、ここで変えた設定は保存しません。この起動の間だけ効きます。(${file.reason})`,
+        words: t().settings.fileUnmovable(file.reason),
       };
     case "newer":
       return {
         level: "degraded",
-        words: "設定ファイルはこのバージョンより新しいバージョンのアプリが保存したものです。そのアプリの設定を消さないよう、ここで変えた設定は保存しません。この起動の間だけ効きます。",
+        words: t().settings.fileNewer,
       };
     default:
       return null;
@@ -286,5 +293,5 @@ export function languageNotice(settings: Settings): string | null {
   if (unlisted.length === 0) {
     return null;
   }
-  return `保存されている優先言語「${unlisted.join("・")}」は選べる言語にありません。既定の言語で翻訳しています。`;
+  return t().settings.unlistedLanguages(unlisted);
 }
