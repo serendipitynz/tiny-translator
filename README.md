@@ -47,6 +47,38 @@ on macOS, `%APPDATA%\com.serendipitynz.tiny-translator\models\` on Windows; a sy
 The translation engine logs to `llama-server.log` (in `~/Library/Logs/com.serendipitynz.tiny-translator/`
 on macOS, `%LOCALAPPDATA%\com.serendipitynz.tiny-translator\logs\` on Windows).
 
+## Command line
+
+The app comes with a CLI, `tiny-translator-cli`, that translates a file or the standard input
+without opening a window. It uses the model, language priorities and untranslated keys set in the
+app, and works whether or not the app is running. Get a model in the app first; without one the
+CLI says how to and fails.
+
+```sh
+tiny-translator-cli --to ja -o README.ja.md README.md
+git log -1 --format=%B | tiny-translator-cli --to ja
+```
+
+Without `--to`, the target follows the app's language priorities. The format (plain text, Markdown,
+JSON, ARB, Apple .strings or HTML) goes by the file's extension, then by the text itself, and
+`--format` sets it. `--help` lists the options and the language codes. The translation is written
+once it is complete; a failure goes to the standard error with a non-zero exit code. Translations
+made here are not saved to the app's history.
+
+The CLI is inside the installed app and is not put on `PATH`:
+
+- macOS: `/Applications/tiny-translator.app/Contents/MacOS/tiny-translator-cli`. Link it from a
+  directory on `PATH`:
+  ```sh
+  sudo ln -s /Applications/tiny-translator.app/Contents/MacOS/tiny-translator-cli /usr/local/bin/
+  ```
+- Windows: `%LOCALAPPDATA%\tiny-translator\tiny-translator-cli.exe`. Add that folder to `PATH`. Give
+  files as `FILE` and `-o` rather than through `|` and `>`: Windows PowerShell 5.1 re-encodes what
+  passes through those.
+
+The CLI starts a translation engine of its own, so translating in the app at the same time takes
+the memory of two.
+
 ## License notices
 
 Built with PLaMo. The translation model, PLaMo 3 Translate, is provided by Preferred Networks under

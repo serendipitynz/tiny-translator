@@ -8,6 +8,40 @@
 /// the screen shows it as Chinese and leaves the source language out of the prompt.
 pub const CHINESE: &str = "zh";
 
+/// The codes PLaMo 3 Translate's model card gives the 53 languages it translates, the ones doc-1
+/// §6.1 measured first. The screen's list with their names is in `src/lib/languages.ts`.
+pub const CODES: [&str; 53] = [
+    "ja", "en", "zh-hans", "zh-hant", "ko", "ar", "az", "be", "bg", "bn", "ca", "ceb", "de", "es",
+    "et", "eu", "fa", "fr", "gu", "he", "hi", "hr", "hu", "hy", "id", "it", "jv", "ka", "kk", "km",
+    "lt", "lv", "ml", "mr", "ms", "my", "ne", "nl", "pa", "pl", "ru", "si", "sk", "sl", "sr", "sw",
+    "ta", "te", "th", "tl", "ur", "uz", "vi",
+];
+
+/// The languages a prompt names, the source being `None` when it is left to the model.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Languages<'a> {
+    pub source: Option<&'a str>,
+    pub target: &'a str,
+}
+
+/// The languages to translate with, from the ones asked for and the `detected` source: 優先順位に
+/// よる翻訳先の決定 (doc-1 §6.2) when no `target` was asked for. The screen decides the same in
+/// `promptLanguages` of `src/lib/languages.ts`.
+pub fn for_prompt<'a>(
+    source: Option<&'a str>,
+    target: Option<&'a str>,
+    detected: Option<&'a str>,
+    (first, second): (&'a str, &'a str),
+) -> Languages<'a> {
+    let source = source.or(detected);
+    let is_first = source
+        .is_some_and(|source| source == first || (source == CHINESE && first.starts_with("zh-")));
+    Languages {
+        source: source.filter(|source| *source != CHINESE),
+        target: target.unwrap_or(if is_first { second } else { first }),
+    }
+}
+
 /// whatlang's confidence below which the source language is left undecided. TASK-2 measured the
 /// wrong answers on English, French, German and Spanish sentences at 0.27 at most.
 const MIN_CONFIDENCE: f64 = 0.5;
@@ -155,5 +189,52 @@ mod tests {
         assert_eq!(info.lang(), whatlang::Lang::Por);
         assert!(info.confidence() >= MIN_CONFIDENCE);
         assert_eq!(detect(text), None);
+    }
+
+    #[test]
+    fn the_codes_are_the_ones_the_screen_lists() {
+        let screen = include_str!("../../src/lib/languages.ts");
+        let mut listed: Vec<&str> = screen
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("{ value: \"")?.split_once('"'))
+            .map(|(code, _)| code)
+            .collect();
+        let mut codes = CODES.to_vec();
+        listed.sort_unstable();
+        codes.sort_unstable();
+        assert_eq!(codes, listed);
+    }
+
+    #[test]
+    fn the_target_follows_the_priorities_unless_it_was_asked_for() {
+        let priorities = ("ja", "en");
+        let languages = |source, target| Languages { source, target };
+        assert_eq!(
+            for_prompt(None, None, Some("ja"), priorities),
+            languages(Some("ja"), "en")
+        );
+        assert_eq!(
+            for_prompt(None, None, Some("fr"), priorities),
+            languages(Some("fr"), "ja")
+        );
+        assert_eq!(
+            for_prompt(None, None, None, priorities),
+            languages(None, "ja")
+        );
+        assert_eq!(
+            for_prompt(Some("en"), Some("fr"), Some("ja"), priorities),
+            languages(Some("en"), "fr")
+        );
+    }
+
+    #[test]
+    fn detected_chinese_is_either_written_chinese_and_is_not_named() {
+        assert_eq!(
+            for_prompt(None, None, Some(CHINESE), ("zh-hant", "ja")),
+            Languages {
+                source: None,
+                target: "ja"
+            }
+        );
     }
 }

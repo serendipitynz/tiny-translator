@@ -118,6 +118,22 @@ pub fn load(path: &Path, now: i64) -> (Settings, FileState) {
     }
 }
 
+/// The settings at `path` for a reader that must leave the file as it is (the CLI): the defaults
+/// when there is none, or why they could not be read.
+pub fn read(path: &Path) -> Result<Settings, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+        Err(err) => return Err(err.to_string()),
+    };
+    match parse(&text)? {
+        Parsed::Current(settings) => Ok(settings),
+        Parsed::Newer(version) => Err(format!(
+            "the settings file was written by a newer version (layout {version})"
+        )),
+    }
+}
+
 fn move_aside(path: &Path, now: i64, reason: String) -> FileState {
     let to = path.with_file_name(format!("settings.unreadable-{now}.json"));
     match fs::rename(path, &to) {
@@ -312,6 +328,19 @@ mod tests {
             (Settings::default(), FileState::Missing)
         );
         assert!(dir.names().is_empty());
+    }
+
+    #[test]
+    fn reading_alone_leaves_an_unreadable_file_where_it_is() {
+        let dir = Dir::new("read-only");
+        assert_eq!(read(&dir.file()), Ok(Settings::default()));
+        save(&dir.file(), &changed()).unwrap();
+        assert_eq!(read(&dir.file()), Ok(changed()));
+        for text in ["{ broken", r#"{"version":99}"#] {
+            fs::write(dir.file(), text).unwrap();
+            assert!(read(&dir.file()).is_err());
+            assert_eq!(dir.names(), ["settings.json"]);
+        }
     }
 
     #[test]

@@ -6,6 +6,8 @@ authors = ["Takuya Otani"]
 license = "MIT"
 edition = "2024"
 publish = false
+# The app, not the CLI in src/bin/, is what `tauri dev` runs and the bundle is named after.
+default-run = "tiny-translator"
 
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin name; without it the two collide on

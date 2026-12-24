@@ -1,4 +1,5 @@
 mod background;
+mod cli;
 mod clipboard;
 mod document;
 mod double_copy;
@@ -75,6 +76,11 @@ const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// How often the download's progress goes to the screen, rather than once for every chunk.
 const UPDATE_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+
+/// The CLI's whole run (`src/bin/tiny-translator-cli.rs`).
+pub fn run_cli() -> std::process::ExitCode {
+    cli::run()
+}
 
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -956,10 +962,11 @@ fn start_engine(
     let log_dir = app.path().app_log_dir()?;
     fs::create_dir_all(&log_dir)?;
     let pid_file = data_dir.join("engine.pid");
-    let program = sidecar_path()?;
+    let program = engine::sidecar_beside(&std::env::current_exe()?);
     let idle = idle_release(settings.get().idle_release_minutes);
 
     engine::kill_leftover(&pid_file, &program);
+    engine::kill_orphans(&data_dir, &program);
 
     let spawn: engine::Spawn = Box::new(move |port, api_key| {
         let model = engine::choose_model(&model_dir, settings.get().model.as_deref())?;
@@ -988,14 +995,6 @@ fn start_engine(
     engine.set_idle_release(idle);
     engine.start();
     Ok(engine)
-}
-
-/// Where Tauri puts the `bundle.externalBin` sidecar: next to the app's own executable, with the
-/// target triple taken off its name — in `target/<profile>/` under `tauri dev` and in the bundle
-/// alike. Absolute, which is also what lets [`engine::kill_leftover`] recognise the process.
-fn sidecar_path() -> std::io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    Ok(exe.with_file_name(format!("llama-server{}", std::env::consts::EXE_SUFFIX)))
 }
 
 #[cfg(test)]
