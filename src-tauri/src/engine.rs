@@ -928,10 +928,22 @@ mod tests {
         }
     }
 
-    /// Whether the fake could take the port; like llama-server, it exits at once when it cannot.
+    /// How long the fake waits for its port. A child that another test spawns while [`free_port`]
+    /// holds the port inherits the socket and keeps the port taken until it execs, which took up
+    /// to about 20 ms when measured.
+    const PORT_WAIT: Duration = Duration::from_secs(1);
+
+    /// Whether the fake could take the port. Unlike llama-server it waits for a taken one: a start
+    /// that a test releases at once would otherwise end before its retry, and `Fake::spawns` would
+    /// miss it.
     fn serve_health(port: u16, ready: Arc<AtomicBool>) -> bool {
-        let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)) else {
-            return false;
+        let deadline = Instant::now() + PORT_WAIT;
+        let listener = loop {
+            match TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+                Ok(listener) => break listener,
+                Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(1)),
+                Err(_) => return false,
+            }
         };
         thread::spawn(move || {
             for stream in listener.incoming() {
