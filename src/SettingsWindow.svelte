@@ -725,7 +725,10 @@
     background: var(--snz-surface);
   }
 
+  // Positioned, so a label out of sight inside it scrolls with it: placed against the page instead, the
+  // label makes the page itself scroll, down to a blank screen.
   .body {
+    position: relative;
     min-block-size: 0;
     padding: var(--snz-space-md);
     overflow: auto;
