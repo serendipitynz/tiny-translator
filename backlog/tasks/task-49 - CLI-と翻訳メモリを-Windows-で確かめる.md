@@ -1,10 +1,10 @@
 ---
 id: TASK-49
 title: CLI と翻訳メモリを Windows で確かめる
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-23T23:04:13Z'
-updated_date: '2026-12-24T00:24:00Z'
+updated_date: '2026-12-24T00:57:00Z'
 labels: []
 dependencies:
   - TASK-34
