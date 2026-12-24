@@ -64,8 +64,12 @@ CLI はインストールしたアプリの中にあり、PATH には入らな�
   ```sh
   sudo ln -s /Applications/tiny-translator.app/Contents/MacOS/tiny-translator-cli /usr/local/bin/
   ```
-- Windows: `%LOCALAPPDATA%\tiny-translator\tiny-translator-cli.exe`。このフォルダーを PATH に加える。ファイルは `|` や `>` で
-  渡さずに、`FILE` と `-o` で指定する。Windows PowerShell 5.1 は `|` と `>` を通る文字列の文字コードを変えるためである。
+- Windows: `%LOCALAPPDATA%\tiny-translator\tiny-translator-cli.exe`。このフォルダーを PATH に加える。入出力は UTF-8 なので、
+  `FILE` と `-o` で指定すれば、どのシェルでも文字化けしない。`|` や `>` を使うときは、シェルごとに次の点に注意する。
+  - コマンドプロンプト: `|`・`<`・`>` のどれもそのまま使える。
+  - PowerShell 7.4 以降: `|` と `>` はそのまま使える。訳文を変数に入れるときや、ほかのコマンドレットへ渡すときは、先に
+    `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()` を実行する。日本語の Windows の既定 (コードページ 932) では文字化けする。
+  - Windows PowerShell 5.1: `|` と `>` を使わない。渡した日本語は `?` になり、`>` で書いたファイルは UTF-16 になる。
 
 CLI は自分用の翻訳エンジンを起動するので、アプリと同時に訳すとメモリを 2 つ分使う。
 
