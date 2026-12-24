@@ -5,7 +5,8 @@
 > English: [README.md](README.md)
 
 PLaMo 3 Translate をローカルで動かす簡易翻訳デスクトップアプリ。設計は `backlog/docs/` の doc-1、
-作業の単位は `backlog/tasks/` にある (Backlog.md で管理する)。
+作業の単位は `backlog/tasks/` にある (Backlog.md で管理する)。画面は日本語と英語で表示できる。初めは OS に合わせ
+(OS が日本語なら日本語、それ以外なら英語)、設定の「表示言語」で選べる。
 
 ## 前提
 

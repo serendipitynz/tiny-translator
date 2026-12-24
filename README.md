@@ -6,8 +6,8 @@
 
 A small desktop translator that runs PLaMo 3 Translate locally. The design is doc-1 in
 `backlog/docs/`, and the units of work are in `backlog/tasks/` (managed with Backlog.md). Both are
-written in Japanese, as is the app's UI; this README quotes UI labels in Japanese with an
-English gloss.
+written in Japanese. The app's UI is in Japanese or English: it follows the OS (Japanese on a
+Japanese OS, English on any other) until you choose one under "Display language" in Settings.
 
 ## Prerequisites
 
@@ -39,8 +39,8 @@ is used. The resulting exe loads only OS DLLs and the `vulkan-1.dll` that the GP
 powershell -ExecutionPolicy Bypass -File scripts\build-llama-server.ps1
 ```
 
-The model GGUF (by default `plamo-3-translate-2b-Q4_K_M.gguf`) is fetched by the app's 「モデルを入手」
-(Get the model) from `pfnet/plamo-3-translate-*-GGUF` on Hugging Face, after agreeing to the PLaMo Community
+The model GGUF (by default `plamo-3-translate-2b-Q4_K_M.gguf`) is fetched by the app's "Get a model"
+from `pfnet/plamo-3-translate-*-GGUF` on Hugging Face, after agreeing to the PLaMo Community
 License and with a SHA-256 check. On a machine without a network, you can place the GGUF in `models/`
 under the app data directory by hand (`~/Library/Application Support/com.serendipitynz.tiny-translator/models/`
 on macOS, `%APPDATA%\com.serendipitynz.tiny-translator\models\` on Windows; a symbolic link also works).
@@ -90,7 +90,7 @@ the memory of two.
 
 Built with PLaMo. The translation model, PLaMo 3 Translate, is provided by Preferred Networks under
 the [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-ja). From
-「ライセンス」 (License) in the app's 「設定」 (Settings) you can open the full license text (Japanese and English) and a
+"License" in the app's Settings you can open the full license text (Japanese and English) and a
 guide to the conditions users must meet themselves (registering business use, attribution in long
 published works, the notice when handing over translations, and the restriction on important
 decisions).
@@ -139,11 +139,10 @@ doc-1 §13).
   on 2026-11-11. If SmartScreen shows "Windows protected your PC" on launch, choose "More info" and
   then "Run anyway". It installs per user into `%LOCALAPPDATA%\tiny-translator\` and needs no
   administrator rights.
-- Neither includes the model. Fetch it with 「モデルを入手」 (Get the model) on first use.
+- Neither includes the model. Fetch it with "Get a model" in Settings on first use.
 - At launch the app checks for a new version at most once a day and shows a notice if there is one.
-  「更新して再起動」 (Update and restart) replaces the app. To stop the check, turn off
-  「新しいバージョンを自動で確認する」 (check for new versions automatically) under 「更新」 (Updates) in
-  「設定」 (Settings) (doc-1 §14).
+  "Update and restart" replaces the app. To stop the check, turn off "Check for new versions
+  automatically" under "Updates" in Settings (doc-1 §14).
 - The licenses of the bundled software are in `THIRD-PARTY-LICENSES.txt`, which is also shipped
   (in the `.app`'s `Contents/Resources/` on macOS, in the install folder on Windows).
 
@@ -201,5 +200,5 @@ To build a signed and notarized `.dmg` on a local Mac, prepare `.env.signing` an
 
 tiny-translator itself is licensed under the [MIT License](LICENSE). The licenses of the software
 bundled with it are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). The translation model,
-PLaMo 3 Translate, is part of neither the app nor its bundles; the model fetched with 「モデルを入手」
-(Get the model) is under the PLaMo Community License (see "License notices" above).
+PLaMo 3 Translate, is part of neither the app nor its bundles; the model fetched with "Get a model"
+is under the PLaMo Community License (see "License notices" above).
