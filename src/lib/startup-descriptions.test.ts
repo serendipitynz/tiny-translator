@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setDisplayLanguage } from "./display-language.svelte";
 import { startupDescriptions } from "./startup-descriptions";
+
+afterEach(() => setDisplayLanguage("ja"));
 
 const MACOS_WORDS = ["macOS", "Cmd", "Option", "Dock"];
 const WINDOWS_WORDS = ["Windows", "Ctrl", "通知領域"];
@@ -45,5 +48,17 @@ describe("startupDescriptions", () => {
         }
       }
     });
+  });
+
+  it("tells of one OS alone in English too", () => {
+    setDisplayLanguage("en");
+    const macos = Object.values(startupDescriptions(true)).join(" ");
+    expect(macos).toContain("press Cmd+C twice");
+    expect(macos).toContain("Option+Cmd+Q");
+    expect(macos).not.toMatch(/Windows|Ctrl|notification area/);
+    const windows = Object.values(startupDescriptions(false)).join(" ");
+    expect(windows).toContain("press Ctrl+C twice");
+    expect(windows).toContain("choose “Exit”");
+    expect(windows).not.toMatch(/macOS|Cmd|Option|Dock/);
   });
 });

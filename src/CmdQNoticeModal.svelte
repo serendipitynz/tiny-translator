@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./lib/display-language.svelte";
   import Button from "./lib/ui/Button.svelte";
   import Checkbox from "./lib/ui/Checkbox.svelte";
   import Modal from "./lib/ui/Modal.svelte";
@@ -14,10 +15,10 @@
 </script>
 
 <!-- doc-1 §5.1: shown only while 常駐 is on, where Cmd+Q leaves the app running with the window closed. -->
-<Modal heading="アプリは動き続けます" onclose={() => onclose(hideFromNow)}>
+<Modal heading={t().cmdQNotice.heading} onclose={() => onclose(hideFromNow)}>
   <div class="body">
-    <p>アプリを終了させるには Option+Cmd+Q を押すか、Dock のメニューの「終了」を選択してください。</p>
-    <Checkbox label="今後表示しない" bind:checked={hideFromNow} />
+    <p>{t().cmdQNotice.body}</p>
+    <Checkbox label={t().cmdQNotice.hideFromNow} bind:checked={hideFromNow} />
   </div>
   {#snippet actions()}
     <Button label="OK" variant="primary" autofocus onpress={() => onclose(hideFromNow)} />

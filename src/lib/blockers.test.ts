@@ -14,12 +14,12 @@ describe("translateBlocker", () => {
 
 describe("copyBlocker", () => {
   it("names the pane that has nothing to copy", () => {
-    expect(copyBlocker("", "訳文")).toContain("訳文");
-    expect(copyBlocker("", "原文")).toContain("原文");
+    expect(copyBlocker("", "translation")).toContain("訳文");
+    expect(copyBlocker("", "source")).toContain("原文");
   });
 
   it("lets whitespace be copied, since it is what the pane holds", () => {
-    expect(copyBlocker(" ", "原文")).toBeNull();
+    expect(copyBlocker(" ", "source")).toBeNull();
   });
 });
 

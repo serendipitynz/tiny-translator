@@ -8,8 +8,8 @@
     DEFAULT_PRIORITIES,
     detectionLabel,
     promptLanguages,
-    SOURCE_OPTIONS,
-    TARGET_OPTIONS,
+    sourceOptions,
+    targetOptions,
   } from "./lib/languages";
   import {
     copyText,
@@ -20,6 +20,7 @@
     pasteClipboard,
   } from "./lib/clipboard";
   import { allowsContextMenu } from "./lib/contextmenu";
+  import { t, type Told } from "./lib/display-language.svelte";
   import { type EarlierUnit, earlierCountLabel, earlierUnits, translatedAgain } from "./lib/earlier";
   import { formatOptions } from "./lib/formats";
   import { type HistoryEntry, restore } from "./lib/history";
@@ -72,19 +73,21 @@
   let sourceFormat = $state(AUTO);
   let translating = $state(false);
   /** Why the last translation, paste or copy could not be made, shown until the next one starts. */
-  let failure = $state<string | null>(null);
+  let failure = $state<Told | null>(null);
   /**
    * Whether 起動時のクリップボード翻訳 left the clipboard unread because macOS would have asked the
    * user (doc-1 §6.3); the empty source pane then says how to let the app read it.
    */
   let launchUnread = $state(false);
   let toast: Toast;
+  /** The language the text in the translation pane is in, or null when it is not known. */
+  let translatedInto = $state<string | null>(null);
   /** The parts of the translation on the screen that 翻訳メモリ gave (doc-1 §9), and what to name it by. */
   let earlier = $state<{ id: number; units: EarlierUnit[] } | null>(null);
   let earlierOpen = $state(false);
   /** The number of the part being translated again. */
   let retranslating = $state<number | null>(null);
-  let earlierFailure = $state<string | null>(null);
+  let earlierFailure = $state<Told | null>(null);
   /** Counts translations, so pieces and results of one that was stopped no longer reach the screen. */
   let current = 0;
   /**
@@ -101,6 +104,11 @@
   let formatDetection = $state<Format | null>(null);
   /** Counts format detections, as `detecting` does language ones. */
   let detectingFormat = 0;
+
+  /** The language of the source text, as chosen or detected; undefined while neither tells. */
+  let sourceTextLanguage = $derived(
+    sourceLanguage === AUTO ? (detection?.language ?? undefined) : sourceLanguage,
+  );
 
   // Long enough that a word typed at speed is detected once, short enough to read as immediate.
   const DETECT_DELAY_MS = 200;
@@ -174,8 +182,7 @@
       }
       if (modelMissing) {
         // Says where to fetch one, which the engine's own "no GGUF" would not.
-        failure = "翻訳に使うモデルがありません。設定からモデルを入手してください";
-        announce(failure);
+        fail(() => t().main.noModel);
         return;
       }
       // Detected again from the text being translated, not taken from the labels, whose detection
@@ -206,6 +213,7 @@
           settings === null ? DEFAULT_PRIORITIES : priorities(settings),
         ),
       };
+      translatedInto = request.target;
       const translated = await translateText(request, (text) => {
         if (id === current) {
           target = text;
@@ -218,14 +226,23 @@
       if (id === current) {
         // The busy display goes first, then the failure is told (snz-design doc-8 §5.8).
         translating = false;
-        failure = `翻訳できませんでした: ${error}`;
-        announce(failure);
+        fail(() => t().main.translateFailed(`${error}`));
       }
     } finally {
       if (id === current) {
         translating = false;
       }
     }
+  }
+
+  function fail(words: Told) {
+    failure = words;
+    announce(words());
+  }
+
+  function failEarlier(words: Told) {
+    earlierFailure = words;
+    announce(words());
   }
 
   function forgetEarlier() {
@@ -253,15 +270,15 @@
       if (result.outcome === "done") {
         target = result.translation;
         earlier.units = translatedAgain(earlier.units, unit.unit, result.unit);
-        announce(result.unit === unit.translation ? "同じ訳文になりました" : `訳し直しました: ${result.unit}`);
+        announce(
+          result.unit === unit.translation ? t().earlier.announceSame : t().earlier.announceChanged(result.unit),
+        );
       } else if (result.outcome === "incomplete") {
-        earlierFailure = "モデルが最後まで訳せなかったため、以前の訳文を残しました";
-        announce(earlierFailure);
+        failEarlier(() => t().earlier.incomplete);
       }
     } catch (error) {
       if (id === current) {
-        earlierFailure = `訳し直せませんでした: ${error}`;
-        announce(earlierFailure);
+        failEarlier(() => t().earlier.failed(`${error}`));
       }
     } finally {
       if (id === current) {
@@ -278,7 +295,7 @@
     translating = false;
     retranslating = null;
     void stopTranslation();
-    announce("翻訳を停止しました");
+    announce(t().main.stopped);
   }
 
   // doc-1 §6.3, at launch and at every launch after it while the app runs (§5).
@@ -312,18 +329,18 @@
   let toldUpdate: string | null = null;
   $effect(() => {
     const words = update.phase === "available" || update.phase === "failed" ? updateWords(update) : null;
-    if (words !== null && words !== toldUpdate) {
-      announce(`${words} 設定から操作できます。`);
+    // Told apart by the state rather than by the words, which also change with the display language.
+    const telling = words === null ? null : JSON.stringify(update);
+    if (words !== null && telling !== toldUpdate) {
+      announce(t().main.updateFromSettings(words));
     }
-    toldUpdate = words;
+    toldUpdate = telling;
   });
 
   // doc-1 §6.5: translated even when it is the text translated last, since the user asked for it.
   function translateDoubleCopy(copy: DoubleCopy) {
     if (copy.kind === "not-allowed") {
-      failure =
-        "2 回コピーした文を翻訳するには、システム設定の「プライバシーとセキュリティ」にある「ほかのアプリからのペースト」で tiny-translator を許可してください。一覧に無いときは、先に貼り付けボタンを一度押して確認に答えると並びます。";
-      announce(failure);
+      fail(() => t().main.doubleCopyNotAllowed);
       return;
     }
     source = copy.text;
@@ -341,7 +358,7 @@
     const stopSettings = onOpenSettings(openSettings);
     // doc-1 §8.5: the settings window saves through Rust, which tells every window what is in effect.
     const stopSettingsChanges = onSettingsChanged((changed) => (settings = changed));
-    const stopSaves = onSettingsSaved(() => toast.show("設定を保存しました"));
+    const stopSaves = onSettingsSaved(() => toast.show(() => t().main.settingsSaved));
     // The settings window can fetch a model too.
     const stopSettingsClosed = onSettingsClosed(() => void checkModels());
     const stopAppearance = followAppearance();
@@ -422,7 +439,7 @@
   function onKeydown(event: KeyboardEvent) {
     if (isCopyTranslationShortcut(event)) {
       event.preventDefault();
-      const reason = copyBlocker(target, "訳文");
+      const reason = copyBlocker(target, "translation");
       if (reason !== null) {
         announce(reason);
         return;
@@ -448,10 +465,12 @@
   // doc-1 §6.2: the selectors trade values as they are, 自動 for 自動, and the translation becomes
   // the source.
   function swap() {
+    const sourceWas = sourceTextLanguage ?? null;
     [sourceLanguage, targetLanguage] = [targetLanguage, sourceLanguage];
     [source, target] = [target, source];
+    translatedInto = sourceWas;
     forgetEarlier();
-    announce("翻訳元と翻訳先を入れ替えました");
+    announce(t().main.swapped);
   }
 
   // Replaces the source without translating it (2026-11-07 owner decision): the user may still
@@ -459,32 +478,32 @@
   async function paste() {
     const text = await pasteClipboard().catch(() => null);
     if (text === null || text === "") {
-      failure = "クリップボードに貼り付けられる文字列がありません";
-      announce(failure);
+      fail(() => t().main.nothingToPaste);
       return;
     }
     failure = null;
     source = text;
   }
 
-  async function copy(text: string, what: "原文" | "訳文") {
+  async function copy(text: string, what: "source" | "translation") {
     try {
       await copyText(text);
     } catch (error) {
       // A failure is a situation, not the operation's result: told where failures are, not in a toast (doc-9 §6.5).
-      failure = `${what}をコピーできませんでした: ${error}`;
-      announce(failure);
+      fail(() =>
+        what === "source" ? t().main.sourceCopyFailed(`${error}`) : t().main.translationCopyFailed(`${error}`),
+      );
       return;
     }
-    toast.show(`${what}をコピーしました`);
+    toast.show(() => (what === "source" ? t().main.sourceCopied : t().main.translationCopied));
   }
 
-  const copySource = () => copy(source, "原文");
-  const copyTarget = () => copy(target, "訳文");
+  const copySource = () => copy(source, "source");
+  const copyTarget = () => copy(target, "translation");
 
   function clearSource() {
     source = "";
-    announce("原文をクリアしました");
+    announce(t().main.sourceCleared);
   }
 
   let historyOpen = $state(false);
@@ -501,12 +520,13 @@
     const restored = restore(entry);
     source = restored.source;
     target = restored.target;
+    translatedInto = entry.targetLang;
     forgetEarlier();
     sourceLanguage = restored.sourceLanguage;
     targetLanguage = restored.targetLanguage;
     failure = null;
     historyOpen = false;
-    announce(stopped ? "翻訳を停止して、翻訳履歴から戻しました" : "翻訳履歴から戻しました");
+    announce(stopped ? t().main.stoppedAndRestored : t().main.restored);
   }
 
   // doc-1 §8.5: in a window of its own, one at a time; one already open comes to the front, its draft
@@ -517,8 +537,7 @@
       return;
     }
     openSettingsWindow().catch((error) => {
-      failure = `設定を開けませんでした: ${error}`;
-      announce(failure);
+      fail(() => t().main.openSettingsFailed(`${error}`));
     });
   }
 
@@ -559,28 +578,34 @@
 
 <main>
   <div class="panes">
-    <Panel heading="原文">
+    <Panel heading={t().main.source}>
       {#snippet lead()}
-        <Select label="翻訳元" labelHidden options={SOURCE_OPTIONS} bind:value={sourceLanguage} />
+        <Select label={t().main.sourceLanguage} labelHidden options={sourceOptions()} bind:value={sourceLanguage} />
       {/snippet}
       {#snippet actions()}
-        <IconButton icon="clipboard-paste" label="原文に貼り付け" onpress={paste} />
-        <IconButton icon="copy" label="原文をコピー" disabledReason={copyBlocker(source, "原文")} onpress={copySource} />
-        <IconButton icon="x" label="原文をクリア" disabledReason={clearBlocker(source)} onpress={clearSource} />
+        <IconButton icon="clipboard-paste" label={t().main.pasteIntoSource} onpress={paste} />
+        <IconButton
+          icon="copy"
+          label={t().main.copySource}
+          disabledReason={copyBlocker(source, "source")}
+          onpress={copySource}
+        />
+        <IconButton icon="x" label={t().main.clearSource} disabledReason={clearBlocker(source)} onpress={clearSource} />
       {/snippet}
       {#snippet children(headingId)}
         <div class="field">
-          <TextArea bind:value={source} labelledby={headingId} placeholder="翻訳する文を入力" />
+          <TextArea
+            bind:value={source}
+            labelledby={headingId}
+            placeholder={t().main.sourcePlaceholder}
+            lang={sourceTextLanguage}
+          />
           {#if launchUnread && source === ""}
-            <p class="launch-hint">
-              起動時にクリップボードを翻訳するには、システム設定の「プライバシーとセキュリティ」にある「ほかのアプリからのペースト」で
-              tiny-translator を許可してください。一覧に無いときは、先に貼り付けボタンを一度押して確認に答えると並びます。⌘V
-              でも貼り付けられます。
-            </p>
+            <p class="launch-hint">{t().main.launchHint}</p>
           {/if}
           <div class="source-reading">
             <Select
-              label="形式"
+              label={t().main.format}
               options={formatOptions(source.trim() === "" ? null : formatDetection)}
               bind:value={sourceFormat}
             />
@@ -591,26 +616,37 @@
         </div>
       {/snippet}
     </Panel>
-    <Panel heading="訳文">
+    <Panel heading={t().main.translation}>
       {#snippet lead()}
-        <Select label="翻訳先" labelHidden options={TARGET_OPTIONS} bind:value={targetLanguage} />
+        <Select label={t().main.targetLanguage} labelHidden options={targetOptions()} bind:value={targetLanguage} />
       {/snippet}
       {#snippet actions()}
-        <IconButton icon="copy" label="訳文をコピー" disabledReason={copyBlocker(target, "訳文")} onpress={copyTarget} />
+        <IconButton
+          icon="copy"
+          label={t().main.copyTranslation}
+          disabledReason={copyBlocker(target, "translation")}
+          onpress={copyTarget}
+        />
         <IconButton
           icon="arrow-left-right"
-          label="翻訳元と翻訳先を入れ替える"
+          label={t().main.swap}
           disabledReason={swapBlocker(translating)}
           onpress={swap}
         />
       {/snippet}
       {#snippet children(headingId)}
         <div class="field">
-          <TextArea bind:value={target} labelledby={headingId} placeholder="訳文はここに出ます" readonly />
+          <TextArea
+            bind:value={target}
+            labelledby={headingId}
+            placeholder={t().main.translationPlaceholder}
+            lang={translatedInto ?? undefined}
+            readonly
+          />
           {#if earlier !== null}
             <div class="earlier">
               <p class="detection">{earlierCountLabel(earlier.units)}</p>
-              <Button label="確認する" context="以前の訳文" onpress={() => (earlierOpen = true)} />
+              <Button label={t().earlier.review} context={t().earlier.heading} onpress={() => (earlierOpen = true)} />
             </div>
           {/if}
         </div>
@@ -620,17 +656,17 @@
 
   <div class="actions">
     <div class="tools">
-      <IconButton icon="history" label="翻訳履歴" onpress={() => (historyOpen = true)} />
-      <IconButton icon="settings" label="設定" {indicator} onpress={openSettings} />
+      <IconButton icon="history" label={t().main.history} onpress={() => (historyOpen = true)} />
+      <IconButton icon="settings" label={t().main.settings} {indicator} onpress={openSettings} />
     </div>
     {#if failure !== null}
-      <p class="failure">{failure}</p>
+      <p class="failure">{failure()}</p>
     {/if}
     <div class="run">
-      <Button label="停止" disabledReason={stopBlocker(translating)} onpress={stop} />
+      <Button label={t().main.stop} disabledReason={stopBlocker(translating)} onpress={stop} />
       <Button
-        label="翻訳"
-        busyLabel="翻訳中…"
+        label={t().main.translate}
+        busyLabel={t().main.translating}
         variant="primary"
         busy={translating}
         disabledReason={translateBlocker(source)}
@@ -648,7 +684,9 @@
   <EarlierModal
     units={earlier.units}
     running={retranslating}
-    failure={earlierFailure}
+    failure={earlierFailure?.() ?? null}
+    sourceLang={sourceTextLanguage}
+    targetLang={translatedInto ?? undefined}
     onretranslate={retranslateEarlier}
     onclose={() => (earlierOpen = false)}
   />

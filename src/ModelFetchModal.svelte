@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type Told } from "./lib/display-language.svelte";
   import {
     type Catalog,
     type CatalogModel,
@@ -25,7 +26,7 @@
     onfetched: () => void;
     onclose: () => void;
     /** Tells the result of an operation done here (snz-design doc-9 §6.5). */
-    notify: (words: string) => void;
+    notify: (words: Told) => void;
     /**
      * Told whether a fetch is running, for a caller that would otherwise go away from under it. Called as
      * the fetch starts and ends, before onfetched, so the caller already knows when it removes the modal.
@@ -36,12 +37,12 @@
   let { onfetched, onclose, notify, onrunning }: Props = $props();
 
   let catalog = $state<Catalog | null>(null);
-  let loadFailure = $state<string | null>(null);
+  let loadFailure = $state<Told | null>(null);
   let choice = $state("");
   let agreed = $state(false);
   /** The model being fetched and how far it has got; null while nothing is fetched. */
   let running = $state<{ model: CatalogModel; progress: FetchProgress } | null>(null);
-  let failure = $state<string | null>(null);
+  let failure = $state<Told | null>(null);
 
   async function reload() {
     try {
@@ -51,7 +52,7 @@
         choice = firstChoice(loaded.models);
       }
     } catch (error) {
-      loadFailure = `入手できるモデルを読み込めませんでした: ${error}`;
+      loadFailure = () => t().model.catalogFailed(`${error}`);
     }
   }
 
@@ -63,13 +64,13 @@
   let blocker = $derived(
     catalog === null
       ? loadFailure === null
-        ? "入手できるモデルを読み込んでいます"
-        : "入手できるモデルを読み込めませんでした"
+        ? t().model.catalogLoading
+        : t().model.catalogFailedShort
       : chosen === null
-        ? "入手できるモデルがありません"
+        ? t().model.noneLeft
         : agreed
           ? null
-          : "ライセンスに同意すると入手できます",
+          : t().model.agreeFirst,
   );
 
   async function start() {
@@ -90,19 +91,19 @@
     } catch (error) {
       running = null;
       onrunning?.(false);
-      failure = `モデルを入手できませんでした: ${error}`;
-      announce(failure);
+      failure = () => t().model.failed(`${error}`);
+      announce(failure());
       await reload();
       return;
     }
     running = null;
     onrunning?.(false);
     if (outcome === "cancelled") {
-      announce("入手を停止しました。次に入手するときは続きから取得します");
+      announce(t().model.cancelled);
       await reload();
       return;
     }
-    notify(`${model.size} のモデルを入手しました`);
+    notify(() => t().model.done(model.size));
     onfetched();
   }
 
@@ -111,29 +112,27 @@
   }
 
   function progressLabel(progress: FetchProgress): string {
-    return progress.phase === "fetching" ? "モデルを取得しています" : "SHA-256 を照合しています";
+    return progress.phase === "fetching" ? t().model.fetching : t().model.verifying;
   }
 </script>
 
 <Modal
-  heading="モデルを入手"
-  closeBlocker={running === null ? null : "入手を停止すると閉じられます"}
+  heading={t().model.heading}
+  closeBlocker={running === null ? null : t().model.closeWhileRunning}
   onclose={onclose}
 >
   <div class="sections">
     {#if loadFailure !== null}
-      <Notice level="failure" words={loadFailure} />
+      <Notice level="failure" words={loadFailure()} />
     {/if}
     {#if failure !== null}
-      <Notice level="failure" words={failure} />
+      <Notice level="failure" words={failure()} />
     {/if}
 
     {#if running !== null}
       <!-- While it runs, the choice and the licence are settled and only the progress is news; shown
            alone, it is not pushed out of view below them. -->
-      <p class="running">
-        {running.model.size} のモデルを Hugging Face の {running.model.repo} から入手しています。「停止」で止めても、次は続きから取得します。
-      </p>
+      <p class="running">{t().model.running(running.model.size, running.model.repo)}</p>
       <Progress
         label={progressLabel(running.progress)}
         total={running.model.bytes}
@@ -142,16 +141,14 @@
       />
     {:else if catalog !== null}
       {#if options.length === 0}
-        <Notice level="info" words={`入手できるモデルは、すべて ${catalog.dir} にあります。`} />
+        <Notice level="info" words={t().model.allPresent(catalog.dir)} />
       {:else}
         <div class="fields">
-          <Select label="モデル" options={options} bind:value={choice} />
+          <Select label={t().model.model} options={options} bind:value={choice} />
           {#if chosen !== null}
-            <p class="hint">
-              Hugging Face の {chosen.repo} から取得し、SHA-256 を照合してから {catalog.dir} に置きます。入手した後は、翻訳にネットワークを使いません。
-            </p>
+            <p class="hint">{t().model.from(chosen.repo, catalog.dir)}</p>
             {#if chosen.partial > 0}
-              <p class="hint">前回の入手で取得した {progressReadout(chosen.partial, chosen.bytes)} の続きから取得します。</p>
+              <p class="hint">{t().model.resume(progressReadout(chosen.partial, chosen.bytes))}</p>
             {/if}
           {/if}
         </div>
@@ -163,8 +160,8 @@
         </Panel>
 
         <Checkbox
-          label="PLaMo Community License に同意する"
-          description="18 歳以上か、居住国で単独で契約できる年齢に達していること、またはそうでないときは親権者か法定代理人が同意していることを含みます (第 2 条)。"
+          label={t().model.agree}
+          description={t().model.agreeDescription}
           bind:checked={agreed}
         />
       {/if}
@@ -173,8 +170,15 @@
 
   {#snippet actions()}
     <!-- One button that changes its job, so the focus stays on it when a press of 停止 ends the run. -->
-    <Button label={running === null ? "閉じる" : "停止"} onpress={running === null ? onclose : stop} />
-    <Button label="入手" busyLabel="入手中…" variant="primary" busy={running !== null} disabledReason={blocker} onpress={start} />
+    <Button label={running === null ? t().close : t().model.stop} onpress={running === null ? onclose : stop} />
+    <Button
+      label={t().model.get}
+      busyLabel={t().model.getting}
+      variant="primary"
+      busy={running !== null}
+      disabledReason={blocker}
+      onpress={start}
+    />
   {/snippet}
 </Modal>
 

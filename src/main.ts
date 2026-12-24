@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mount } from "svelte";
 import App from "./App.svelte";
+import { followDisplayLanguage } from "./lib/display-language.svelte";
 import { SETTINGS_WINDOW } from "./lib/settings";
 import SettingsWindow from "./SettingsWindow.svelte";
 
@@ -13,6 +14,4 @@ if (!target) {
 // draws its colour scheme before the first paint with the same script in index.html's head.
 const screen = getCurrentWindow().label === SETTINGS_WINDOW ? SettingsWindow : App;
 
-const app = mount(screen, { target });
-
-export default app;
+void followDisplayLanguage().then(() => mount(screen, { target }));

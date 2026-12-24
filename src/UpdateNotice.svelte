@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./lib/display-language.svelte";
   import { sizeLabel } from "./lib/settings";
   import { announce } from "./lib/ui/announce";
   import Button from "./lib/ui/Button.svelte";
@@ -21,9 +22,10 @@
   // notice comes up after the screen, so nothing reads it otherwise (Notice.svelte).
   let told: string | null = null;
   $effect(() => {
-    const key = state.phase === "downloading" ? null : words;
-    if (key !== null && key !== told) {
-      announce(key);
+    // The state rather than the words, which also change with the display language.
+    const key = state.phase === "downloading" || words === null ? null : JSON.stringify(state);
+    if (key !== null && words !== null && key !== told) {
+      announce(words);
     }
     told = key;
   });
@@ -41,7 +43,7 @@
 {#if state.phase === "available" && words !== null}
   <div class="update">
     <Notice level="info" {words} ondismiss={dismiss} />
-    <Button label="更新して再起動" variant="primary" onpress={install} />
+    <Button label={t().update.install} variant="primary" onpress={install} />
   </div>
 {:else if state.phase === "downloading" && words !== null}
   {#if state.total !== null && state.total > 0}
@@ -54,8 +56,8 @@
 {:else if state.phase === "failed" && words !== null}
   <div class="update">
     <Notice level="failure" {words} />
-    <Button label="閉じる" onpress={dismiss} />
-    <Button label="もう一度試す" variant="primary" onpress={install} />
+    <Button label={t().close} onpress={dismiss} />
+    <Button label={t().update.retry} variant="primary" onpress={install} />
   </div>
 {/if}
 

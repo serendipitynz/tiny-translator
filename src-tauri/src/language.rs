@@ -9,7 +9,7 @@
 pub const CHINESE: &str = "zh";
 
 /// The codes PLaMo 3 Translate's model card gives the 53 languages it translates, the ones doc-1
-/// §6.1 measured first. The screen's list with their names is in `src/lib/languages.ts`.
+/// §6.1 measured first. The screen's list is in `src/lib/languages.ts`.
 pub const CODES: [&str; 53] = [
     "ja", "en", "zh-hans", "zh-hant", "ko", "ar", "az", "be", "bg", "bn", "ca", "ceb", "de", "es",
     "et", "eu", "fa", "fr", "gu", "he", "hi", "hr", "hu", "hy", "id", "it", "jv", "ka", "kk", "km",
@@ -194,11 +194,10 @@ mod tests {
     #[test]
     fn the_codes_are_the_ones_the_screen_lists() {
         let screen = include_str!("../../src/lib/languages.ts");
-        let mut listed: Vec<&str> = screen
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("{ value: \"")?.split_once('"'))
-            .map(|(code, _)| code)
-            .collect();
+        // The two lists of quoted codes, from the first's name to the type made of them.
+        let (_, rest) = screen.split_once("const MEASURED = ").unwrap();
+        let (lists, _) = rest.split_once("export type LanguageCode").unwrap();
+        let mut listed: Vec<&str> = lists.split('"').skip(1).step_by(2).collect();
         let mut codes = CODES.to_vec();
         listed.sort_unstable();
         codes.sort_unstable();

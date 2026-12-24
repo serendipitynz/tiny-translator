@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import licenceEn from "../licenses/plamo-community-license.en.txt?raw";
 import licenceJa from "../licenses/plamo-community-license.ja.txt?raw";
+import { t } from "./display-language.svelte";
 import { sizeLabel } from "./settings";
 import type { SelectOption } from "./ui/Select.svelte";
 
@@ -48,21 +49,14 @@ export function cancelFetch(): Promise<void> {
   return invoke("model_download_cancel");
 }
 
-/** What each size is for (doc-1 §4.4). */
-const SIZE_NOTES: Record<string, string> = {
-  "0.8B": "省メモリ",
-  "2B": "既定",
-  "8B": "VRAM 8 GB の機械向け",
-};
-
 /** The models that can still be fetched: those the models directory does not have yet. */
 export function catalogOptions(models: readonly CatalogModel[]): SelectOption[] {
   return models
     .filter((model) => !model.present)
     .map((model) => {
-      const note = SIZE_NOTES[model.size];
+      const note = t().model.sizeNotes[model.size];
       const size = `${model.size} (${sizeLabel(model.bytes)})`;
-      return { value: model.name, label: note === undefined ? size : `${size}・${note}` };
+      return { value: model.name, label: note === undefined ? size : t().model.sizeWithNote(size, note) };
     });
 }
 
@@ -89,7 +83,6 @@ export type LicenceLanguage = "ja" | "en";
  * `LICENSE/ja` and `LICENSE/en`, copied byte for byte, not rewritten.
  */
 export const LICENCE = {
-  revised: "2026 年 11 月 9 日改定",
   texts: { ja: licenceJa, en: licenceEn } satisfies Record<LicenceLanguage, string>,
 };
 

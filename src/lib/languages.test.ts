@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setDisplayLanguage } from "./display-language.svelte";
 import {
   AUTO,
   CHINESE,
@@ -6,29 +7,51 @@ import {
   detectionLabel,
   languageName,
   promptLanguages,
-  SOURCE_OPTIONS,
   sourceLanguage,
-  TARGET_OPTIONS,
+  sourceOptions,
   targetLanguage,
+  targetOptions,
 } from "./languages";
+
+afterEach(() => setDisplayLanguage("ja"));
 
 const enFirst = { first: "en", second: "ja" };
 
 describe("the selectors' languages", () => {
-  const languages = SOURCE_OPTIONS.slice(1);
+  const languages = sourceOptions().slice(1);
 
   it("are PLaMo's 53, the same on both sides", () => {
     expect(languages).toHaveLength(53);
     expect(new Set(languages.map((language) => language.value)).size).toBe(53);
-    expect(TARGET_OPTIONS.slice(1)).toEqual(languages);
-    expect(SOURCE_OPTIONS[0].value).toBe(AUTO);
-    expect(TARGET_OPTIONS[0].value).toBe(AUTO);
+    expect(targetOptions().slice(1)).toEqual(languages);
+    expect(sourceOptions()[0].value).toBe(AUTO);
+    expect(targetOptions()[0].value).toBe(AUTO);
   });
 
   it("put the measured five first and the rest in 五十音 order", () => {
     expect(languages.slice(0, 5).map((language) => language.value)).toEqual(["ja", "en", "zh-hans", "zh-hant", "ko"]);
     const rest = languages.slice(5).map((language) => language.label);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b, "ja")));
+    expect(rest.slice(0, 3)).toEqual(["アゼルバイジャン語", "アラビア語", "アルメニア語"]);
+    expect(rest.at(-1)).toBe("ロシア語");
+  });
+
+  it("put the measured five first and the rest in alphabetical order in English", () => {
+    setDisplayLanguage("en");
+    const labels = sourceOptions().map((option) => option.label);
+    expect(labels.slice(0, 6)).toEqual([
+      "Auto-detect",
+      "Japanese",
+      "English",
+      "Chinese (Simplified)",
+      "Chinese (Traditional)",
+      "Korean",
+    ]);
+    const rest = labels.slice(6);
+    expect(rest).toHaveLength(48);
+    expect(rest).toEqual([...rest].sort());
+    expect(rest.at(0)).toBe("Arabic");
+    expect(rest.at(-1)).toBe("Vietnamese");
   });
 });
 

@@ -11,12 +11,17 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
+use crate::display_language::Language;
 use crate::engine::Engine;
 use crate::translate::Translator;
 use crate::{MAIN_WINDOW, SettingsStore};
 
 #[cfg(target_os = "windows")]
 const TRAY: &str = "background";
+#[cfg(target_os = "windows")]
+const TRAY_OPEN: &str = "open";
+#[cfg(target_os = "windows")]
+const TRAY_QUIT: &str = "quit";
 
 /// Hides the main window instead of closing it while 常駐 is on, stopping the translation in
 /// progress and releasing the engine (2026-12-08 owner decision: at once, not after 自動解放までの時間).
@@ -113,29 +118,51 @@ pub fn show_tray(app: &AppHandle, shown: bool) {
     }
 }
 
+/// Puts the notification area icon's menu in `language`, for one that is up when 表示言語 changes.
+pub fn follow_language(app: &AppHandle, language: Language) {
+    #[cfg(target_os = "windows")]
+    if let Some(tray) = app.tray_by_id(TRAY)
+        && let Err(err) = tray_menu(app, language).and_then(|menu| tray.set_menu(Some(menu)))
+    {
+        eprintln!("could not put the notification area menu in the display language: {err}");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, language);
+    }
+}
+
 #[cfg(target_os = "windows")]
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+fn tray_menu(app: &AppHandle, language: Language) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    const OPEN: &str = "open";
-    const QUIT: &str = "quit";
-
-    let menu = Menu::with_items(
+    Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, OPEN, "開く", true, None::<&str>)?,
+            &MenuItem::with_id(app, TRAY_OPEN, language.tray_open(), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, QUIT, "終了", true, None::<&str>)?,
+            &MenuItem::with_id(app, TRAY_QUIT, language.tray_quit(), true, None::<&str>)?,
         ],
-    )?;
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    let language = app
+        .state::<Arc<SettingsStore>>()
+        .get()
+        .display_language
+        .language();
+    let menu = tray_menu(app, language)?;
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip(&app.package_info().name)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            OPEN => crate::launched_again(app),
-            QUIT => app.exit(0),
+            TRAY_OPEN => crate::launched_again(app),
+            TRAY_QUIT => app.exit(0),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

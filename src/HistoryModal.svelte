@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { t, type Told } from "./lib/display-language.svelte";
   import {
     clearHistory,
     countHistory,
@@ -24,7 +25,7 @@
     onpick: (entry: HistoryEntry) => void;
     onclose: () => void;
     /** Tells the result of an operation done here (snz-design doc-9 §6.5). */
-    notify: (words: string) => void;
+    notify: (words: Told) => void;
   }
 
   let { onpick, onclose, notify }: Props = $props();
@@ -40,11 +41,11 @@
   /** How many translations the history holds, whatever the search; null when it could not be read. */
   let total = $state<number | null>(null);
   /** Why the list could not be read or changed, told beside it (doc-9 §5.5). */
-  let failure = $state<string | null>(null);
+  let failure = $state<Told | null>(null);
   let searching = $state(false);
   let confirmingClear = $state(false);
   let clearing = $state(false);
-  let clearFailure = $state<string | null>(null);
+  let clearFailure = $state<Told | null>(null);
   /** Counts searches, so an answer that arrives after a newer one was asked for is dropped. */
   let current = 0;
   let list: HTMLElement;
@@ -57,9 +58,9 @@
   /** Whether the search narrows a history that holds something: an empty list is then the search's doing (doc-9 §5.4). */
   let narrowing = $derived(filtered && total !== 0);
 
-  function fail(words: string) {
+  function fail(words: Told) {
     failure = words;
-    announce(words);
+    announce(words());
   }
 
   async function load(text: string) {
@@ -76,7 +77,7 @@
     } catch (error) {
       // doc-9 §5.5: what was listed before stays, so a failure does not read as an empty history.
       if (id === current) {
-        fail(`翻訳履歴を読み込めませんでした: ${error}`);
+        fail(() => t().history.loadFailed(`${error}`));
       }
     } finally {
       if (id === current) {
@@ -111,7 +112,7 @@
     try {
       gone = await deleteHistoryEntry(entry.id);
     } catch (error) {
-      fail(`翻訳を削除できませんでした: ${error}`);
+      fail(() => t().history.deleteFailed(`${error}`));
       return;
     }
     if (entries === null) {
@@ -123,7 +124,7 @@
       total -= 1;
     }
     failure = null;
-    notify("翻訳を削除しました");
+    notify(() => t().history.deleted);
     // doc-9 §5.1: when the focus went with the removed row, it moves to the nearest delete button left
     // — the row that took its place, else the one above, else the search — so deleting several in a
     // row stays one key per row. Focus that is elsewhere by now (the clear-all confirmation opened
@@ -150,8 +151,8 @@
     } catch (error) {
       // doc-9 §6.6: the confirmation stays open, so the failure is read against what was asked.
       clearing = false;
-      clearFailure = `翻訳履歴を削除できませんでした: ${error}`;
-      announce(clearFailure);
+      clearFailure = () => t().history.clearFailed(`${error}`);
+      announce(clearFailure());
       return;
     }
     clearing = false;
@@ -159,7 +160,7 @@
     entries = [];
     total = 0;
     failure = null;
-    notify("翻訳履歴をすべて削除しました");
+    notify(() => t().history.cleared);
   }
 
   function cancelClear() {
@@ -167,40 +168,51 @@
     clearFailure = null;
   }
 
-  let clearBlocker = $derived(total === 0 ? "削除する翻訳がありません" : null);
+  let clearBlocker = $derived(total === 0 ? t().history.nothingToClear : null);
   let countLabel = $derived(
-    entries === null ? "" : narrowing && total !== null ? `${entries.length} 件 / 全 ${total} 件` : `${entries.length} 件`,
+    entries === null
+      ? ""
+      : narrowing && total !== null
+        ? t().history.countOf(entries.length, total)
+        : t().history.count(entries.length),
   );
 </script>
 
-<Modal heading="翻訳履歴" {onclose}>
-  <section class="list" aria-label="翻訳履歴の一覧" aria-busy={searching ? "true" : undefined} bind:this={list}>
+<Modal heading={t().history.heading} {onclose}>
+  <section class="list" aria-label={t().history.listLabel} aria-busy={searching ? "true" : undefined} bind:this={list}>
     <div class="list-head">
-      <div class="search"><TextInput label="検索" bind:value={query} autofocus bind:this={search} /></div>
+      <div class="search"><TextInput label={t().history.search} bind:value={query} autofocus bind:this={search} /></div>
       <p class="count" aria-live="polite">{countLabel}</p>
-      <Button label="全件削除" variant="danger" disabledReason={clearBlocker} onpress={() => (confirmingClear = true)} />
+      <Button
+        label={t().history.clear}
+        variant="danger"
+        disabledReason={clearBlocker}
+        onpress={() => (confirmingClear = true)}
+      />
     </div>
 
     {#if failure !== null}
-      <p class="failure">{failure}</p>
+      <p class="failure">{failure()}</p>
     {/if}
 
     {#if entries === null}
       {#if failure === null}
         <!-- doc-9 §5.4: waiting is not shown as empty, which would invite acting before the list is in. -->
-        <p class="loading"><span class="spinner"></span>読み込み中…</p>
+        <p class="loading"><span class="spinner"></span>{t().history.loading}</p>
       {/if}
     {:else if entries.length === 0}
       <div class="empty">
         <p>{emptyListWords(narrowing ? shownQuery : "")}</p>
         {#if narrowing}
           <!-- doc-9 §5.4: an empty result names its condition and offers to lift it. -->
-          <Button label="検索語をクリア" onpress={clearSearch} />
+          <Button label={t().history.clearSearch} onpress={clearSearch} />
         {/if}
       </div>
     {:else}
       <div class="columns" aria-hidden="true">
-        <span>日時</span><span>言語</span><span>原文</span><span>訳文</span>
+        <span>{t().history.columns.savedAt}</span><span>{t().history.columns.languages}</span><span
+          >{t().history.columns.source}</span
+        ><span>{t().history.columns.translation}</span>
       </div>
       <ul>
         {#each entries as entry (entry.id)}
@@ -208,12 +220,12 @@
             <button type="button" class="entry" aria-label={entryName(entry)} onclick={() => onpick(entry)}>
               <span class="at">{savedAtLabel(entry.createdAt)}</span>
               <span class="direction">{directionLabel(entry)}</span>
-              <span class="text">{entry.sourceText}</span>
-              <span class="text">{entry.translation}</span>
+              <span class="text" lang={entry.sourceLang ?? undefined}>{entry.sourceText}</span>
+              <span class="text" lang={entry.targetLang}>{entry.translation}</span>
             </button>
             <IconButton
               icon="trash-2"
-              label={`${savedAtLabel(entry.createdAt)} の翻訳を削除`}
+              label={t().history.delete(savedAtLabel(entry.createdAt))}
               onpress={() => remove(entry)}
             />
           </li>
@@ -223,33 +235,35 @@
   </section>
 
   {#snippet actions()}
-    <Button label="閉じる" onpress={onclose} />
+    <Button label={t().close} onpress={onclose} />
   {/snippet}
 </Modal>
 
 {#if confirmingClear}
   <Modal
-    heading="翻訳履歴をすべて削除しますか"
-    closeBlocker={clearing ? "削除が終わるまで閉じられません" : null}
+    heading={t().history.confirmHeading}
+    closeBlocker={clearing ? t().history.closeWhileClearing : null}
     onclose={cancelClear}
   >
     <!-- doc-9 §5.7: what goes and that it cannot be undone, in words. -->
-    <p class="confirm">
-      {total === null ? "保存しているすべての翻訳" : `保存している ${total} 件の翻訳`}を削除します。{filtered
-        ? "検索で絞り込んでいるものに限らず、すべて削除します。"
-        : ""}削除した翻訳は元に戻せず、以前の訳文として使うこともなくなります。
-    </p>
+    <p class="confirm">{t().history.confirm(total, filtered)}</p>
     {#if clearFailure !== null}
-      <p class="failure">{clearFailure}</p>
+      <p class="failure">{clearFailure()}</p>
     {/if}
     {#snippet actions()}
       <Button
-        label="キャンセル"
+        label={t().cancel}
         autofocus
-        disabledReason={clearing ? "削除が終わるまで取り消せません" : null}
+        disabledReason={clearing ? t().history.cancelWhileClearing : null}
         onpress={cancelClear}
       />
-      <Button label="すべて削除" busyLabel="削除中…" variant="danger" busy={clearing} onpress={clearAll} />
+      <Button
+        label={t().history.clearAll}
+        busyLabel={t().history.clearing}
+        variant="danger"
+        busy={clearing}
+        onpress={clearAll}
+      />
     {/snippet}
   </Modal>
 {/if}

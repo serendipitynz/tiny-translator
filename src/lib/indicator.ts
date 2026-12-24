@@ -1,3 +1,4 @@
+import { t } from "./display-language.svelte";
 import type { UpdateState } from "./update";
 
 /**
@@ -15,23 +16,23 @@ export function settingsIndicator(modelMissing: boolean, update: UpdateState): I
   const alerts: string[] = [];
   const infos: string[] = [];
   if (modelMissing) {
-    alerts.push("翻訳に使うモデルがありません。設定から入手できます");
+    alerts.push(t().indicator.noModel);
   }
   switch (update.phase) {
     case "available":
-      infos.push(`新しいバージョン ${update.version} があります。設定から更新できます`);
+      infos.push(t().indicator.updateAvailable(update.version));
       break;
     case "downloading":
     case "installing":
-      infos.push(`新しいバージョン ${update.version} に更新しています`);
+      infos.push(t().indicator.updating(update.version));
       break;
     case "failed":
-      alerts.push(`新しいバージョン ${update.version} に更新できませんでした。詳しくは設定にあります`);
+      alerts.push(t().indicator.updateFailed(update.version));
       break;
   }
   const words = [...alerts, ...infos];
   if (words.length === 0) {
     return null;
   }
-  return { level: alerts.length > 0 ? "alert" : "info", words: words.join("。") };
+  return { level: alerts.length > 0 ? "alert" : "info", words: t().indicator.join(words) };
 }

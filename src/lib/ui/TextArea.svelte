@@ -4,15 +4,17 @@
     /** The id of the visible words that name the field (doc-8 §6.3's name area). */
     labelledby: string;
     placeholder: string;
+    /** The language `value` is in, when it is known and need not be the display language. */
+    lang?: string;
     readonly?: boolean;
   }
 
-  let { value = $bindable(), labelledby, placeholder, readonly = false }: Props = $props();
+  let { value = $bindable(), labelledby, placeholder, lang, readonly = false }: Props = $props();
 </script>
 
 <!-- The multi-line field of doc-8 §6.3, filling a panel body: the panel's outline is its outline.
      The window is what the user resizes, so the field has no resize handle of its own. -->
-<textarea bind:value aria-labelledby={labelledby} {placeholder} {readonly} spellcheck="false"></textarea>
+<textarea bind:value aria-labelledby={labelledby} lang={value === "" ? undefined : lang} {placeholder} {readonly} spellcheck="false"></textarea>
 
 <style lang="scss">
   textarea {

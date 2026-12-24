@@ -1,4 +1,5 @@
 import { emitTo } from "@tauri-apps/api/event";
+import { t } from "./display-language.svelte";
 import { listenWhileMounted, MAIN_WINDOW } from "./events";
 import type { SelectOption } from "./ui/Select.svelte";
 
@@ -6,16 +7,16 @@ import type { SelectOption } from "./ui/Select.svelte";
 // index.html reads before the first paint. Both families carry a light and a dark side, so every
 // pair is recorded and the mode's options never narrow (doc-7 §4.2).
 
-export const FAMILY_OPTIONS: readonly SelectOption[] = [
-  { value: "standard", label: "標準" },
-  { value: "solarized", label: "Solarized" },
-];
+const FAMILIES = ["standard", "solarized"] as const;
+const MODES = ["light", "dark", "auto"] as const;
 
-export const MODE_OPTIONS: readonly SelectOption[] = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "auto", label: "OS 追従" },
-];
+export function familyOptions(): SelectOption[] {
+  return FAMILIES.map((value) => ({ value, label: t().settings.colorFamilies[value] }));
+}
+
+export function modeOptions(): SelectOption[] {
+  return MODES.map((value) => ({ value, label: t().settings.colorModes[value] }));
+}
 
 export interface Appearance {
   family: string;
@@ -40,7 +41,7 @@ export interface StoredAppearance {
   stored: { family: string | null; mode: string | null };
 }
 
-const has = (options: readonly SelectOption[], value: string) => options.some((option) => option.value === value);
+const has = (recorded: readonly string[], value: string) => recorded.includes(value);
 
 /** Reads the choice the way index.html does: a missing key is that axis's initial value (doc-7 §4.4). */
 export function readAppearance(storage: Pick<Storage, "getItem">): StoredAppearance {
@@ -53,7 +54,7 @@ export function readAppearance(storage: Pick<Storage, "getItem">): StoredAppeara
     return { appearance: INITIAL_APPEARANCE, state: "unreadable", stored: { family: null, mode: null } };
   }
   const appearance = { family: family ?? INITIAL_APPEARANCE.family, mode: mode ?? INITIAL_APPEARANCE.mode };
-  if (!has(FAMILY_OPTIONS, appearance.family) || !has(MODE_OPTIONS, appearance.mode)) {
+  if (!has(FAMILIES, appearance.family) || !has(MODES, appearance.mode)) {
     return { appearance: INITIAL_APPEARANCE, state: "unrecorded", stored: { family, mode } };
   }
   return { appearance, state: "read", stored: { family, mode } };
@@ -120,17 +121,21 @@ export function appearanceNotice(stored: StoredAppearance): { level: "info" | "d
     // doc-9 §7: 進行中の縮退, and not dismissible — closing it would hide that choices made now do not last.
     return {
       level: "degraded",
-      words: "配色の保存先を読めません。ここで選んだ配色は、次回の起動時には残らないことがあります。",
+      words: t().settings.appearanceUnreadable,
     };
   }
   if (stored.state === "unrecorded") {
     const lacking = [stored.stored.family, stored.stored.mode].filter(
       (value, index): value is string =>
-        value !== null && !has(index === 0 ? FAMILY_OPTIONS : MODE_OPTIONS, value),
+        value !== null && !has(index === 0 ? FAMILIES : MODES, value),
     );
     return {
       level: "info",
-      words: `保存されている配色の選択「${lacking.join("・")}」はこのバージョンにありません。${labelOf(FAMILY_OPTIONS, INITIAL_APPEARANCE.family)}・${labelOf(MODE_OPTIONS, INITIAL_APPEARANCE.mode)}で表示しています。保存されている値は、配色を選び直して保存するまで消しません。`,
+      words: t().settings.appearanceUnrecorded(
+        lacking,
+        labelOf(familyOptions(), INITIAL_APPEARANCE.family),
+        labelOf(modeOptions(), INITIAL_APPEARANCE.mode),
+      ),
     };
   }
   return null;

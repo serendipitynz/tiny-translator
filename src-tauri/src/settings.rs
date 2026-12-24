@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+use crate::display_language::Choice;
+
 /// The file's layout version. A file written by a newer version is neither read nor written: a
 /// newer app may give the same fields another meaning, and writing would destroy what it saved
 /// (doc-7 §5.2).
@@ -53,6 +55,8 @@ pub struct Settings {
     /// Whether pressing Cmd+Q, which closes the window on macOS, tells how to end the app while
     /// 常駐 is on (doc-1 §5.1). On by default; the notice's 今後表示しない turns it off.
     pub cmd_q_notice: bool,
+    /// 表示言語 (doc-1 §8.6). The OS's by default (2026-12-24 owner decision).
+    pub display_language: Choice,
 }
 
 impl Default for Settings {
@@ -70,6 +74,7 @@ impl Default for Settings {
             double_copy: false,
             hide_dock_icon: false,
             cmd_q_notice: true,
+            display_language: Choice::Os,
         }
     }
 }
@@ -229,6 +234,11 @@ fn from_fields(fields: &Map<String, Value>, fallback: &Settings) -> Settings {
             .get("cmdQNotice")
             .and_then(Value::as_bool)
             .unwrap_or(fallback.cmd_q_notice),
+        display_language: fields
+            .get("displayLanguage")
+            .and_then(Value::as_str)
+            .and_then(Choice::from_code)
+            .unwrap_or(fallback.display_language),
     }
 }
 
@@ -247,6 +257,7 @@ pub fn to_value(settings: &Settings) -> Value {
         "doubleCopy": settings.double_copy,
         "hideDockIcon": settings.hide_dock_icon,
         "cmdQNotice": settings.cmd_q_notice,
+        "displayLanguage": settings.display_language.code(),
     })
 }
 
@@ -326,6 +337,7 @@ mod tests {
             double_copy: true,
             hide_dock_icon: true,
             cmd_q_notice: false,
+            display_language: Choice::English,
         }
     }
 
@@ -418,7 +430,7 @@ mod tests {
         let text = r#"{"firstLanguage": "en", "secondLanguage": 3, "idleReleaseMinutes": -1,
             "model": 5, "launchClipboard": "no", "untranslatedKeys": ["id", 2],
             "translationMemory": 0, "updateCheck": "off", "runInBackground": 1, "doubleCopy": "yes",
-            "cmdQNotice": 0}"#;
+            "cmdQNotice": 0, "displayLanguage": "fr"}"#;
         fs::write(dir.file(), text).unwrap();
         let (settings, state) = load(&dir.file(), 1);
         assert_eq!(state, FileState::Read);
