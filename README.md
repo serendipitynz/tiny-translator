@@ -81,7 +81,7 @@ The CLI is inside the installed app and is not put on `PATH`:
     `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()`; otherwise it is garbled wherever the
     console does not use UTF-8, as on Japanese Windows (code page 932).
   - Windows PowerShell 5.1: avoid `|` and `>`. Japanese passed in becomes `?`, and a file written
-    with `>` is UTF-16.
+    with `>` is UTF-16 with the text already garbled, so converting it to UTF-8 does not help.
 
 The CLI starts a translation engine of its own, so translating in the app at the same time takes
 the memory of two.
