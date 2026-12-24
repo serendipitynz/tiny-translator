@@ -47,8 +47,10 @@
 
   .field {
     display: inline-flex;
+    // A long choice moves below the label before it is cut.
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--snz-space-sm);
+    gap: var(--snz-space-xs) var(--snz-space-sm);
     min-inline-size: 0;
   }
 

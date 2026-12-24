@@ -713,8 +713,11 @@
     border-block-start: var(--snz-border-line) solid var(--snz-line-divider);
   }
 
+  // A column of flex rather than a grid: WebKit keeps a grid's rows at the height they had while the
+  // window was wider, and the panels, which clip, would lose the lines that wrapped since.
   .sections {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: var(--snz-space-md);
   }
 
