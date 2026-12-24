@@ -1,10 +1,10 @@
 ---
 id: TASK-50
 title: 画面の文言を英語でも表示できるようにする
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-24T00:58:53Z'
-updated_date: '2026-12-24T03:07:00Z'
+updated_date: '2026-12-24T03:14:00Z'
 labels: []
 dependencies: []
 documentation:
