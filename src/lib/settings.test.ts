@@ -21,6 +21,7 @@ const settings: Settings = {
   model: null,
   launchClipboard: true,
   untranslatedKeys: [],
+  translationMemory: true,
   updateCheck: true,
   runInBackground: false,
   doubleCopy: false,

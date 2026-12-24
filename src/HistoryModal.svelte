@@ -237,7 +237,7 @@
     <p class="confirm">
       {total === null ? "保存しているすべての翻訳" : `保存している ${total} 件の翻訳`}を削除します。{filtered
         ? "検索で絞り込んでいるものに限らず、すべて削除します。"
-        : ""}削除した翻訳は元に戻せません。
+        : ""}削除した翻訳は元に戻せず、以前の訳文として使うこともなくなります。
     </p>
     {#if clearFailure !== null}
       <p class="failure">{clearFailure}</p>

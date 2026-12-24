@@ -26,6 +26,7 @@ mod units;
 mod update;
 mod values;
 
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -33,8 +34,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clipboard::LaunchMemory;
-use engine::{AcquireError, Engine, EngineState, Status};
+use engine::{Engine, EngineState, Status};
 use history::History;
+use language::Languages;
 use serde_json::{Value, json};
 use settings::{FileState, Settings};
 use tauri::ipc::Channel;
@@ -42,7 +44,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_updater::UpdaterExt;
 use tauri_plugin_window_state::StateFlags;
-use translate::Translator;
+use translate::{Outcome, Translator};
 use update::{Phase, Updates};
 
 /// The label tauri.conf.json gives the main window.
@@ -114,6 +116,7 @@ pub fn run() {
             app.manage(engine);
             app.manage(settings);
             app.manage(Translator::default());
+            app.manage(LastTranslation::default());
             app.manage(LaunchMemory::new(data_dir.join("launch-clipboard")));
             app.manage(Arc::new(double_copy::Watch::default()));
             app.manage(open_history(&data_dir));
@@ -134,6 +137,7 @@ pub fn run() {
             detect_language,
             detect_format,
             translate,
+            retranslate,
             stop_translation,
             launch_clipboard,
             paste_clipboard,
@@ -306,13 +310,15 @@ fn detect_format(text: String) -> &'static str {
 }
 
 /// Translates `text`, read as `format` (`"text"`, `"markdown"`, `"json"`, `"arb"`, `"strings"` or
-/// `"html"`), into `target` 翻訳単位 by 翻訳単位 (doc-1 §7.1, §7.3), and answers `"done"` or
-/// `"stopped"`. JSON, ARB and .strings leave the values under `untranslated_keys` (翻訳しないキー)
+/// `"html"`), into `target` 翻訳単位 by 翻訳単位 (doc-1 §7.1, §7.3), and answers `{ outcome, id,
+/// reused }`: `"done"` or `"stopped"`, the id [`retranslate`] takes, and the 翻訳単位 that 翻訳メモリ
+/// gave (doc-1 §9), each as `{ unit, original, translation }`. A stopped translation has no id and
+/// names none. JSON, ARB and .strings leave the values under `untranslated_keys` (翻訳しないキー)
 /// as they are, and fail when `text` cannot be read as the format. The
 /// translation goes to `on_update` as it is generated, as `["append", text]` to add
 /// at the end or `["replace", text]` for the whole translation so far. Waits for the engine to
-/// start when it is 停止中, and keeps it from being released until the translation ends. A finished
-/// translation is saved to 翻訳履歴.
+/// start when it is 停止中 and a 翻訳単位 needs it, and keeps it from being released until the
+/// translation ends. A finished translation is saved to 翻訳履歴.
 #[tauri::command]
 async fn translate(
     app: AppHandle,
@@ -322,7 +328,7 @@ async fn translate(
     target: String,
     source: Option<String>,
     on_update: Channel<(&'static str, String)>,
-) -> Result<&'static str, String> {
+) -> Result<Value, String> {
     let request = Request {
         format: document::Format::from_name(&format, untranslated_keys)
             .ok_or_else(|| format!("unknown format: {format}"))?,
@@ -337,39 +343,86 @@ async fn translate(
     // The wait for the engine and the stream are blocking, and would otherwise hold one of the
     // async runtime's few threads for the whole translation.
     tauri::async_runtime::spawn_blocking(move || {
-        let outcome = match app.state::<Engine>().acquire() {
-            // Only closing the window releases the engine, and it stops the translation too.
-            Err(AcquireError::Released) => Ok(translate::Outcome::Stopped),
-            Err(err) => Err(err.to_string()),
-            Ok(lease) => {
-                let mut model = translate::EngineModel {
-                    port: lease.port(),
-                    api_key: lease.api_key(),
-                    cancel: &cancel,
+        let engine = app.state::<Engine>();
+        let settings = app.state::<Arc<SettingsStore>>().get();
+        let model_name = RefCell::new(expected_model(&app, &engine, &settings));
+        let translated = translate_and_record(
+            &mut translate::EngineOnDemand::new(&engine, &cancel, &model_name),
+            &model_name,
+            request,
+            settings.translation_memory,
+            &app.state::<HistoryState>(),
+            |update| {
+                let message = match update {
+                    document::Update::Append(text) => ("append", text.to_owned()),
+                    document::Update::Replace(text) => ("replace", text.to_owned()),
                 };
-                translate_and_record(
-                    &mut model,
-                    lease.model(),
-                    &request,
-                    &app.state::<HistoryState>(),
-                    |update| {
-                        let message = match update {
-                            document::Update::Append(text) => ("append", text.to_owned()),
-                            document::Update::Replace(text) => ("replace", text.to_owned()),
-                        };
-                        let _ = on_update.send(message);
-                    },
-                )
-            }
-        };
+                let _ = on_update.send(message);
+            },
+        );
         app.state::<Translator>().end(&cancel);
-        outcome.map(translate::Outcome::as_str)
+        Ok(match translated? {
+            None => json!({ "outcome": Outcome::Stopped.as_str(), "id": null, "reused": [] }),
+            Some(finished) => {
+                let reused = reused(&finished.parts);
+                let id = app.state::<LastTranslation>().set(finished);
+                json!({ "outcome": Outcome::Done.as_str(), "id": id, "reused": reused })
+            }
+        })
     })
     .await
     .map_err(|err| err.to_string())?
 }
 
+/// Translates the 翻訳単位 numbered `unit` of the translation `id` again with the model, whatever
+/// 翻訳メモリ holds for it (doc-1 §9). Answers `{ outcome, unit, translation }`: with `"done"`, the
+/// 翻訳単位's new translation and the whole translation it now stands in, which 翻訳履歴 holds from
+/// then on too. `"stopped"` and `"incomplete"`, the latter for a translation the model cut short or
+/// left as the original, change nothing. Fails when `id` is no longer the last translation.
+#[tauri::command]
+async fn retranslate(app: AppHandle, id: u64, unit: usize) -> Result<Value, String> {
+    let cancel = app.state::<Translator>().begin();
+    tauri::async_runtime::spawn_blocking(move || {
+        let engine = app.state::<Engine>();
+        let last = app.state::<LastTranslation>();
+        let settings = app.state::<Arc<SettingsStore>>().get();
+        let model_name = RefCell::new(expected_model(&app, &engine, &settings));
+        let again = last.retranslate(
+            &mut translate::EngineOnDemand::new(&engine, &cancel, &model_name),
+            &model_name,
+            id,
+            unit,
+            &app.state::<HistoryState>(),
+        );
+        app.state::<Translator>().end(&cancel);
+        Ok(match again? {
+            Again::Done { unit, translation } => {
+                json!({ "outcome": "done", "unit": unit, "translation": translation })
+            }
+            Again::Stopped => json!({ "outcome": "stopped" }),
+            Again::Incomplete => json!({ "outcome": "incomplete" }),
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/// The model a translation starting now goes through, for looking 翻訳メモリ up before the engine is
+/// asked for: the one the engine holds, or else the one it would load. Empty when there is none,
+/// which no saved 翻訳単位 matches; the engine then says why it cannot start.
+fn expected_model(app: &AppHandle, engine: &Engine, settings: &Settings) -> String {
+    engine
+        .model()
+        .or_else(|| {
+            let path =
+                engine::choose_model(&models_dir(app).ok()?, settings.model.as_deref()).ok()?;
+            Some(path.file_name()?.to_string_lossy().into_owned())
+        })
+        .unwrap_or_default()
+}
+
 /// One translation the screen asked for.
+#[derive(Clone)]
 struct Request {
     text: String,
     /// The name the screen gave [`Request::format`] by, which the history keeps.
@@ -379,42 +432,207 @@ struct Request {
     source: Option<String>,
 }
 
+impl Request {
+    fn languages(&self) -> Languages<'_> {
+        Languages {
+            source: self.source.as_deref(),
+            target: &self.target,
+        }
+    }
+}
+
+/// A translation that ran to its end.
+#[derive(Clone)]
+struct Finished {
+    request: Request,
+    parts: Vec<document::Part>,
+    /// Its id in 翻訳履歴, or `None` when it could not be saved.
+    entry: Option<i64>,
+}
+
 /// Translates `request` through `model`, which loaded the model named `model_name`, and saves it
-/// to 翻訳履歴 once it is done. A stopped or failed translation is not saved (doc-1 §9).
+/// to 翻訳履歴 once it is done. A stopped or failed translation is not saved (doc-1 §9); a stopped
+/// one is `None`. With `use_memory`, a 翻訳単位 that 翻訳メモリ has a translation for takes that one.
 fn translate_and_record(
     model: &mut impl document::Model,
-    model_name: &str,
-    request: &Request,
+    model_name: &RefCell<String>,
+    request: Request,
+    use_memory: bool,
     history: &HistoryState,
-    mut emit: impl FnMut(document::Update<'_>),
-) -> Result<translate::Outcome, String> {
-    let mut translation = String::new();
-    let outcome = document::translate(
+    emit: impl FnMut(document::Update<'_>),
+) -> Result<Option<Finished>, String> {
+    let recall = |unit: &document::Unit<'_>| {
+        if !use_memory {
+            return None;
+        }
+        history.recall(
+            &history::Wanted {
+                original: unit.original,
+                target_lang: &request.target,
+                format: &request.format_name,
+                model: &model_name.borrow(),
+                source_lang: request.source.as_deref(),
+            },
+            &unit.lines,
+        )
+    };
+    let translated = document::translate(
         model,
         &request.text,
         &request.format,
-        &request.target,
-        request.source.as_deref(),
-        |update| {
-            match update {
-                document::Update::Append(text) => translation.push_str(text),
-                document::Update::Replace(text) => text.clone_into(&mut translation),
-            }
-            emit(update);
-        },
+        request.languages(),
+        recall,
+        emit,
     )?;
-    if outcome == translate::Outcome::Done {
-        history.save(&history::Record {
+    if translated.outcome == Outcome::Stopped {
+        return Ok(None);
+    }
+    // Only what the model translated here: a 翻訳単位 taken from 翻訳メモリ stays with the translation
+    // it came from, so deleting that one is enough to have it used no more.
+    let units: Vec<_> = units(&translated.parts)
+        .filter(|unit| unit.made == document::Made::ByModel)
+        .map(unit_record)
+        .collect();
+    let entry = history.save(
+        &history::Record {
             source_text: &request.text,
-            translation: &translation,
+            translation: &document::whole(&translated.parts),
             source_lang: request.source.as_deref(),
             target_lang: &request.target,
             format: &request.format_name,
-            model: model_name,
+            model: &model_name.borrow(),
             created_at: now_millis(),
-        });
+        },
+        &units,
+    );
+    Ok(Some(Finished {
+        parts: translated.parts,
+        entry,
+        request,
+    }))
+}
+
+fn units(parts: &[document::Part]) -> impl Iterator<Item = &document::TranslatedUnit> {
+    parts.iter().filter_map(|part| match part {
+        document::Part::Unit(unit) => Some(unit),
+        document::Part::Kept(_) => None,
+    })
+}
+
+fn unit_record(unit: &document::TranslatedUnit) -> history::Unit<'_> {
+    history::Unit {
+        original: &unit.original,
+        translation: &unit.translation,
+        lines: &unit.lines,
     }
-    Ok(outcome)
+}
+
+/// The 翻訳単位 that 翻訳メモリ gave, as the screen lists them.
+fn reused(parts: &[document::Part]) -> Vec<Value> {
+    units(parts)
+        .enumerate()
+        .filter(|(_, unit)| unit.made == document::Made::Earlier)
+        .map(|(nth, unit)| {
+            json!({
+                "unit": nth,
+                "original": unit.original,
+                "translation": unit.translation,
+            })
+        })
+        .collect()
+}
+
+/// The translation finished last, kept so that one 翻訳単位 of it can be translated again, with the
+/// id the screen names it by.
+#[derive(Default)]
+struct LastTranslation(Mutex<(u64, Option<Finished>)>);
+
+/// How translating one 翻訳単位 again ended.
+#[derive(Debug, PartialEq, Eq)]
+enum Again {
+    Done { unit: String, translation: String },
+    Stopped,
+    Incomplete,
+}
+
+impl LastTranslation {
+    fn lock(&self) -> MutexGuard<'_, (u64, Option<Finished>)> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn set(&self, finished: Finished) -> u64 {
+        let mut last = self.lock();
+        last.0 += 1;
+        last.1 = Some(finished);
+        last.0
+    }
+
+    /// The translation `id` names, unless a newer one has taken its place.
+    fn get(&self, id: u64) -> Option<Finished> {
+        let last = self.lock();
+        last.1.clone().filter(|_| last.0 == id)
+    }
+
+    /// [`retranslate`], through `model`, which loaded the model named `model_name`.
+    fn retranslate(
+        &self,
+        model: &mut impl document::Model,
+        model_name: &RefCell<String>,
+        id: u64,
+        nth: usize,
+        history: &HistoryState,
+    ) -> Result<Again, String> {
+        let gone = "the translation has been replaced by a newer one";
+        let Finished {
+            request,
+            mut parts,
+            entry,
+        } = self.get(id).ok_or(gone)?;
+        let unit = document::retranslate(
+            model,
+            &request.text,
+            &request.format,
+            request.languages(),
+            &parts,
+            nth,
+        )?;
+        let Some(unit) = unit else {
+            return Ok(Again::Stopped);
+        };
+        if unit.made != document::Made::ByModel {
+            return Ok(Again::Incomplete);
+        }
+        let place = parts
+            .iter_mut()
+            .filter_map(|part| match part {
+                document::Part::Unit(unit) => Some(unit),
+                document::Part::Kept(_) => None,
+            })
+            .nth(nth)
+            .ok_or("there is no such part of the translation")?;
+        *place = unit.clone();
+        let translation = document::whole(&parts);
+        {
+            let mut last = self.lock();
+            if last.0 != id {
+                return Err(gone.into());
+            }
+            last.1 = Some(Finished {
+                request,
+                parts,
+                entry,
+            });
+        }
+        if let Some(entry) = entry {
+            history.replace_unit(entry, &translation, &unit, &model_name.borrow());
+        }
+        Ok(Again::Done {
+            unit: unit.translation,
+            translation,
+        })
+    }
 }
 
 /// 翻訳履歴, or why it could not be opened. The app runs on without it: a history it cannot read
@@ -435,11 +653,37 @@ impl HistoryState {
         }
     }
 
-    /// Saves a finished translation. A failure leaves the translation itself done, so it is only
-    /// logged.
-    fn save(&self, record: &history::Record<'_>) {
-        if let Err(err) = self.with(|history| history.save(record)) {
-            eprintln!("could not save the translation to the history: {err}");
+    /// Saves a finished translation and answers its id. A failure leaves the translation itself
+    /// done, so it is only logged.
+    fn save(&self, record: &history::Record<'_>, units: &[history::Unit<'_>]) -> Option<i64> {
+        self.with(|history| history.save(record, units))
+            .inspect_err(|err| eprintln!("could not save the translation to the history: {err}"))
+            .ok()
+    }
+
+    /// The translation 翻訳メモリ has for `wanted`, written so that it can stand where `lines` says.
+    /// A failure leaves the 翻訳単位 to the model.
+    fn recall(&self, wanted: &history::Wanted<'_>, lines: &document::Lines) -> Option<String> {
+        self.with(|history| {
+            history.recall(wanted, |name, translation| lines.accept(name, translation))
+        })
+        .inspect_err(|err| eprintln!("could not look an earlier translation up: {err}"))
+        .ok()
+        .flatten()
+    }
+
+    /// Saves a 翻訳単位 translated again in the translation `id`. A failure is only logged, as
+    /// [`HistoryState::save`]'s is.
+    fn replace_unit(
+        &self,
+        id: i64,
+        translation: &str,
+        unit: &document::TranslatedUnit,
+        model: &str,
+    ) {
+        let unit = unit_record(unit);
+        if let Err(err) = self.with(|history| history.replace_unit(id, translation, &unit, model)) {
+            eprintln!("could not save the new translation to the history: {err}");
         }
     }
 }
@@ -1000,12 +1244,13 @@ fn start_engine(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use translate::{Completion, Outcome};
+    use translate::Completion;
 
     /// A model that streams `pieces` as the translation of every prompt, then ends as `end` says.
     struct Fake {
         pieces: Vec<&'static str>,
         end: Result<Completion, String>,
+        stopped: bool,
     }
 
     impl document::Model for Fake {
@@ -1024,6 +1269,10 @@ mod tests {
                 }
             }
             self.end.clone()
+        }
+
+        fn stopped(&self) -> bool {
+            self.stopped
         }
     }
 
@@ -1049,8 +1298,129 @@ mod tests {
         let mut model = Fake {
             pieces: vec!["おはよう", "ございます。"],
             end,
+            stopped: false,
         };
-        translate_and_record(&mut model, "model.gguf", &request(), history, |_| {})
+        let finished = finish(&mut model, request(), true, history)?;
+        Ok(finished.map_or(Outcome::Stopped, |_| Outcome::Done))
+    }
+
+    fn finish(
+        model: &mut Fake,
+        request: Request,
+        use_memory: bool,
+        history: &HistoryState,
+    ) -> Result<Option<Finished>, String> {
+        let name = RefCell::new("model.gguf".to_owned());
+        translate_and_record(model, &name, request, use_memory, history, |_| {})
+    }
+
+    fn saying(translation: &'static str) -> Fake {
+        Fake {
+            pieces: vec![translation],
+            end: Ok(Completion::Done),
+            stopped: false,
+        }
+    }
+
+    /// A model that must not be asked.
+    fn unasked() -> Fake {
+        Fake {
+            pieces: Vec::new(),
+            end: Err("the model was asked".into()),
+            stopped: false,
+        }
+    }
+
+    fn text_of(finished: &Finished) -> String {
+        document::whole(&finished.parts)
+    }
+
+    #[test]
+    fn a_text_translated_before_does_not_go_to_the_model() {
+        let history = empty_history();
+        finish(&mut saying("おはよう。"), request(), true, &history).unwrap();
+        let again = finish(&mut unasked(), request(), true, &history).unwrap();
+        let again = again.unwrap();
+        assert_eq!(text_of(&again), "おはよう。");
+        assert_eq!(
+            reused(&again.parts),
+            [json!({ "unit": 0, "original": "Good morning.", "translation": "おはよう。" })]
+        );
+        assert!(finish(&mut unasked(), request(), false, &history).is_err());
+
+        let mut stopped = Fake {
+            stopped: true,
+            ..unasked()
+        };
+        let before = saved(&history).len();
+        assert!(
+            finish(&mut stopped, request(), true, &history)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(saved(&history).len(), before);
+    }
+
+    #[test]
+    fn an_earlier_translation_is_not_used_once_the_one_it_came_from_is_deleted() {
+        let history = empty_history();
+        let first = finish(&mut saying("おはよう。"), request(), true, &history).unwrap();
+        // This one took its translation from the first, and must not keep it in use.
+        finish(&mut unasked(), request(), true, &history).unwrap();
+        let first = first.unwrap().entry.unwrap();
+        history.with(|history| history.delete(first)).unwrap();
+        assert!(finish(&mut unasked(), request(), true, &history).is_err());
+        assert_eq!(saved(&history).len(), 1);
+    }
+
+    #[test]
+    fn one_part_translated_again_changes_the_translation_the_history_and_the_memory() {
+        let history = empty_history();
+        let two = || Request {
+            text: "Good morning.\n\nGood morning.".into(),
+            ..request()
+        };
+        finish(&mut saying("おはよう。"), request(), true, &history).unwrap();
+        let finished = finish(&mut unasked(), two(), true, &history).unwrap();
+        let last = LastTranslation::default();
+        let id = last.set(finished.unwrap());
+        let name = RefCell::new("model.gguf".to_owned());
+        let again = |model: &mut Fake, id, nth| last.retranslate(model, &name, id, nth, &history);
+
+        assert_eq!(
+            again(&mut saying("おはようございます。"), id, 1),
+            Ok(Again::Done {
+                unit: "おはようございます。".into(),
+                translation: "おはよう。\n\nおはようございます。".into(),
+            })
+        );
+        assert_eq!(
+            saved(&history)[0].translation,
+            "おはよう。\n\nおはようございます。"
+        );
+        let next = finish(&mut unasked(), request(), true, &history).unwrap();
+        assert_eq!(text_of(&next.unwrap()), "おはようございます。");
+
+        // The next one starts from what the last left.
+        assert_eq!(
+            again(&mut saying("やあ。"), id, 0),
+            Ok(Again::Done {
+                unit: "やあ。".into(),
+                translation: "やあ。\n\nおはようございます。".into(),
+            })
+        );
+        assert_eq!(again(&mut saying(""), id, 0), Ok(Again::Incomplete));
+        let mut stopped = Fake {
+            pieces: Vec::new(),
+            end: Ok(Completion::Stopped),
+            stopped: true,
+        };
+        assert_eq!(again(&mut stopped, id, 0), Ok(Again::Stopped));
+        assert!(again(&mut saying("やあ。"), id + 1, 0).is_err());
+        assert_eq!(
+            text_of(&last.get(id).unwrap()),
+            "やあ。\n\nおはようございます。"
+        );
     }
 
     #[test]

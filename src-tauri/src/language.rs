@@ -18,7 +18,7 @@ pub const CODES: [&str; 53] = [
 ];
 
 /// The languages a prompt names, the source being `None` when it is left to the model.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Languages<'a> {
     pub source: Option<&'a str>,
     pub target: &'a str,

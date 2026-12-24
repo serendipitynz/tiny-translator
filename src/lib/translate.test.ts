@@ -11,7 +11,10 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (command: string, args: unknown) => {
     tauri.calls.push({ command, args });
     if (command === "translate") {
-      return "done";
+      return { outcome: "done", id: 4, reused: [{ unit: 0, original: "Hello", translation: "こんにちは" }] };
+    }
+    if (command === "retranslate") {
+      return { outcome: "done", unit: "やあ", translation: "やあ。" };
     }
     if (command === "detect_format") {
       return "markdown";
@@ -20,17 +23,21 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-const { detectFormat, detectLanguage, translate, stopTranslation } = await import("./translate");
+const { detectFormat, detectLanguage, retranslate, translate, stopTranslation } = await import("./translate");
 
 describe("translate", () => {
   it("passes the request and a channel whose updates build up the translation", async () => {
     tauri.calls = [];
     const texts: string[] = [];
-    const outcome = await translate(
+    const translated = await translate(
       { text: "Hello", format: "json", untranslatedKeys: ["id"], target: "ja", source: null },
       (text) => texts.push(text),
     );
-    expect(outcome).toBe("done");
+    expect(translated).toEqual({
+      outcome: "done",
+      id: 4,
+      reused: [{ unit: 0, original: "Hello", translation: "こんにちは" }],
+    });
     const [call] = tauri.calls;
     expect(call.command).toBe("translate");
     const { onUpdate, ...request } = call.args as { onUpdate: { onmessage: (m: [string, string]) => void } };
@@ -48,6 +55,12 @@ describe("translate", () => {
       "こんにちは。\n\n",
       "こんにちは。\n\n世界。",
     ]);
+  });
+
+  it("has one part translated again through its own command", async () => {
+    tauri.calls = [];
+    expect(await retranslate(4, 0)).toEqual({ outcome: "done", unit: "やあ", translation: "やあ。" });
+    expect(tauri.calls).toEqual([{ command: "retranslate", args: { id: 4, unit: 0 } }]);
   });
 
   it("stops through its own command", async () => {

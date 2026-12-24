@@ -297,6 +297,12 @@ impl Engine {
         self.shared.changed.notify_all();
     }
 
+    /// The model of the engine that is running or being loaded; `None` when it is 停止中.
+    pub fn model(&self) -> Option<String> {
+        let inner = self.shared.lock();
+        inner.process.as_ref().map(|running| running.model.clone())
+    }
+
     /// Starts the engine again so that it loads the model [`Spawn`] chooses now, after the settings
     /// screen changed it (2026-11-09 owner decision: at once, not at the next translation). An
     /// engine that is translating is restarted when the translation ends; a 停止中 one is left
@@ -1068,7 +1074,9 @@ mod tests {
     #[test]
     fn a_lease_names_the_model_its_process_loaded() {
         let engine = Fake::new().engine(None);
+        assert_eq!(engine.model(), None);
         assert_eq!(engine.acquire().unwrap().model(), MODEL);
+        assert_eq!(engine.model().as_deref(), Some(MODEL));
         engine.shutdown();
     }
 

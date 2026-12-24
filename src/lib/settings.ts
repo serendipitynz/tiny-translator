@@ -18,6 +18,8 @@ export interface Settings {
   launchClipboard: boolean;
   /** The 翻訳しないキー of JSON, ARB and .strings (doc-1 §7.1). */
   untranslatedKeys: string[];
+  /** Whether 翻訳メモリ is used (doc-1 §9). */
+  translationMemory: boolean;
   /** Whether the app asks for a newer version at launch (doc-1 §14). */
   updateCheck: boolean;
   /** Whether closing the window leaves the app running in the background (常駐, doc-1 §5). */
@@ -217,6 +219,7 @@ export function sameSettings(a: Settings, b: Settings): boolean {
     a.idleReleaseMinutes === b.idleReleaseMinutes &&
     a.model === b.model &&
     a.launchClipboard === b.launchClipboard &&
+    a.translationMemory === b.translationMemory &&
     a.updateCheck === b.updateCheck &&
     a.runInBackground === b.runInBackground &&
     a.doubleCopy === b.doubleCopy &&

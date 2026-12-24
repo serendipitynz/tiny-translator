@@ -3,6 +3,9 @@
 //! The source and the translation are indexed by FTS5's trigram tokenizer, which indexes every
 //! run of three characters rather than words, so Japanese — written without spaces — is found as
 //! easily as English.
+//!
+//! Beside each translation are the 翻訳単位 the model translated for it: 翻訳メモリ, which gives a
+//! later translation the same text's translation without the model.
 
 use std::path::Path;
 
@@ -12,11 +15,14 @@ use rusqlite::{Connection, Row, params, params_from_iter};
 pub const DEFAULT_LIMIT: usize = 1000;
 
 /// The schema this module writes, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+
+/// What brings a history from each schema version to the next, from an empty file on.
+const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [TRANSLATIONS, UNITS];
 
 /// `AUTOINCREMENT` so that an id is never handed out twice: a list still showing a deleted entry
 /// must not end up deleting the translation saved after it.
-const SCHEMA: &str = "
+const TRANSLATIONS: &str = "
 CREATE TABLE translations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_text TEXT NOT NULL,
@@ -44,6 +50,32 @@ CREATE TRIGGER translations_deleted AFTER DELETE ON translations BEGIN
 END;
 ";
 
+/// 翻訳メモリ. A unit goes with its translation, whether that is deleted by the user or by the limit,
+/// so what the history no longer holds is not used either; a trigger rather than a foreign key,
+/// which SQLite enforces only on a connection that asks for it. The model is the unit's own, since
+/// a unit translated again later may have another than the rest.
+const UNITS: &str = "
+CREATE TABLE units (
+    id INTEGER PRIMARY KEY,
+    translation_id INTEGER NOT NULL,
+    original TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    lines TEXT NOT NULL,
+    model TEXT NOT NULL
+);
+CREATE INDEX units_by_original ON units (original);
+CREATE INDEX units_by_translation ON units (translation_id);
+CREATE TRIGGER translations_deleted_units AFTER DELETE ON translations BEGIN
+    DELETE FROM units WHERE translation_id = old.id;
+END;
+CREATE TRIGGER translations_updated AFTER UPDATE ON translations BEGIN
+    INSERT INTO translations_fts (translations_fts, rowid, source_text, translation)
+    VALUES ('delete', old.id, old.source_text, old.translation);
+    INSERT INTO translations_fts (rowid, source_text, translation)
+    VALUES (new.id, new.source_text, new.translation);
+END;
+";
+
 const COLUMNS: &str =
     "id, source_text, translation, source_lang, target_lang, format, model, created_at";
 
@@ -64,6 +96,28 @@ pub struct Record<'a> {
     pub model: &'a str,
     /// Milliseconds since the Unix epoch.
     pub created_at: i64,
+}
+
+/// One 翻訳単位 the model translated, to save with its translation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unit<'a> {
+    /// As the source text writes it.
+    pub original: &'a str,
+    /// As the translation writes it.
+    pub translation: &'a str,
+    /// How the translation writes its line breaks and quotes (`document::Lines::name`).
+    pub lines: &'a str,
+}
+
+/// What an earlier translation of a 翻訳単位 must share with the one being made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted<'a> {
+    pub original: &'a str,
+    pub target_lang: &'a str,
+    pub format: &'a str,
+    pub model: &'a str,
+    /// Preferred, not required: see [`History::recall`].
+    pub source_lang: Option<&'a str>,
 }
 
 /// One saved translation.
@@ -112,9 +166,9 @@ impl History {
         Ok(History { conn, limit })
     }
 
-    /// Saves `record`, then deletes the oldest translations beyond the limit. Answers the new
-    /// entry's id.
-    pub fn save(&mut self, record: &Record<'_>) -> rusqlite::Result<i64> {
+    /// Saves `record` with its `units`, then deletes the oldest translations beyond the limit.
+    /// Answers the new entry's id.
+    pub fn save(&mut self, record: &Record<'_>, units: &[Unit<'_>]) -> rusqlite::Result<i64> {
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO translations
@@ -131,6 +185,9 @@ impl History {
             ],
         )?;
         let id = tx.last_insert_rowid();
+        for unit in units {
+            insert_unit(&tx, id, unit, record.model)?;
+        }
         // By id rather than created_at: ids only grow, while the clock can be set back.
         tx.execute(
             "DELETE FROM translations WHERE id <= (
@@ -140,6 +197,60 @@ impl History {
         )?;
         tx.commit()?;
         Ok(id)
+    }
+
+    /// The newest translation of a 翻訳単位 that shares what `wanted` names and that `usable` takes,
+    /// given its [`Unit::lines`] and itself. One made from another source language comes after all
+    /// the others: the same word can be of two languages, but 判定なし on either side does not say so.
+    pub fn recall(
+        &self,
+        wanted: &Wanted<'_>,
+        usable: impl Fn(&str, &str) -> bool,
+    ) -> rusqlite::Result<Option<String>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT units.lines, units.translation
+             FROM units JOIN translations ON translations.id = units.translation_id
+             WHERE units.original = ?1 AND units.model = ?2
+                 AND translations.target_lang = ?3 AND translations.format = ?4
+             ORDER BY ifnull(translations.source_lang <> ?5, 0), units.id DESC",
+        )?;
+        let mut rows = statement.query(params![
+            wanted.original,
+            wanted.model,
+            wanted.target_lang,
+            wanted.format,
+            wanted.source_lang,
+        ])?;
+        while let Some(row) = rows.next()? {
+            let translation: String = row.get(1)?;
+            if usable(row.get_ref(0)?.as_str()?, &translation) {
+                return Ok(Some(translation));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Puts `translation` in place of the entry's own, one 翻訳単位 of it, `unit`, having been
+    /// translated again by `model`. `false`, with nothing saved, when there is no entry with `id`:
+    /// one deleted since must not come back through its 翻訳単位.
+    pub fn replace_unit(
+        &mut self,
+        id: i64,
+        translation: &str,
+        unit: &Unit<'_>,
+        model: &str,
+    ) -> rusqlite::Result<bool> {
+        let tx = self.conn.transaction()?;
+        let updated = tx.execute(
+            "UPDATE translations SET translation = ?1 WHERE id = ?2",
+            params![translation, id],
+        )?;
+        if updated == 0 {
+            return Ok(false);
+        }
+        insert_unit(&tx, id, unit, model)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// The translations whose source or translation contains every whitespace-separated term of
@@ -198,6 +309,26 @@ impl History {
     }
 }
 
+fn insert_unit(
+    conn: &Connection,
+    translation_id: i64,
+    unit: &Unit<'_>,
+    model: &str,
+) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO units (translation_id, original, translation, lines, model)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?
+    .execute(params![
+        translation_id,
+        unit.original,
+        unit.translation,
+        unit.lines,
+        model,
+    ])?;
+    Ok(())
+}
+
 /// Brings the schema up to [`SCHEMA_VERSION`], refusing a history a newer app has written: its
 /// schema may hold what this version would lose.
 fn migrate(conn: &mut Connection) -> Result<(), String> {
@@ -210,9 +341,12 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
             "the history was written by a newer version (schema {version})"
         ));
     }
-    if version == 0 {
+    let done = usize::try_from(version).map_err(|_| format!("bad schema version {version}"))?;
+    if version < SCHEMA_VERSION {
         let tx = conn.transaction().map_err(failed)?;
-        tx.execute_batch(SCHEMA).map_err(failed)?;
+        for migration in &MIGRATIONS[done..] {
+            tx.execute_batch(migration).map_err(failed)?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)
             .map_err(failed)?;
         tx.commit().map_err(failed)?;
@@ -285,17 +419,23 @@ mod tests {
     fn sample() -> History {
         let mut history = History::in_memory(DEFAULT_LIMIT);
         history
-            .save(&record("The weather is nice today.", "今日は天気が良い。"))
+            .save(
+                &record("The weather is nice today.", "今日は天気が良い。"),
+                &[],
+            )
             .unwrap();
         history
-            .save(&Record {
-                source_lang: Some("Japanese"),
-                target_lang: "English",
-                ..record("翻訳履歴を検索する", "Search the translation history")
-            })
+            .save(
+                &Record {
+                    source_lang: Some("Japanese"),
+                    target_lang: "English",
+                    ..record("翻訳履歴を検索する", "Search the translation history")
+                },
+                &[],
+            )
             .unwrap();
         history
-            .save(&record("Release notes", "リリースノート"))
+            .save(&record("Release notes", "リリースノート"), &[])
             .unwrap();
         history
     }
@@ -308,7 +448,7 @@ mod tests {
             format: "markdown",
             ..record("# Hello", "# こんにちは")
         };
-        let id = history.save(&saved).unwrap();
+        let id = history.save(&saved, &[]).unwrap();
         assert_eq!(
             history.get(id),
             Some(Entry {
@@ -333,7 +473,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let id = History::open(&path, DEFAULT_LIMIT)
             .unwrap()
-            .save(&record("Persisted", "保存された"))
+            .save(&record("Persisted", "保存された"), &[])
             .unwrap();
         let reopened = History::open(&path, DEFAULT_LIMIT).unwrap();
         assert_eq!(sources(&reopened.search("保存").unwrap()), ["Persisted"]);
@@ -416,10 +556,10 @@ mod tests {
     fn query_syntax_in_a_term_is_taken_literally() {
         let mut history = History::in_memory(DEFAULT_LIMIT);
         history
-            .save(&record("100% \"quoted\" a_b", "100% 引用 a_b"))
+            .save(&record("100% \"quoted\" a_b", "100% 引用 a_b"), &[])
             .unwrap();
-        history.save(&record("100 percent", "百")).unwrap();
-        history.save(&record("aXb", "x")).unwrap();
+        history.save(&record("100 percent", "百"), &[]).unwrap();
+        history.save(&record("aXb", "x"), &[]).unwrap();
         assert_eq!(
             sources(&history.search("\"quoted\"").unwrap()),
             ["100% \"quoted\" a_b"]
@@ -441,7 +581,7 @@ mod tests {
         let mut history = History::in_memory(3);
         for n in 1..=5 {
             history
-                .save(&record(&format!("source {n}"), &format!("訳文 {n}")))
+                .save(&record(&format!("source {n}"), &format!("訳文 {n}")), &[])
                 .unwrap();
         }
         assert_eq!(history.count().unwrap(), 3);
@@ -456,7 +596,7 @@ mod tests {
     #[test]
     fn deletes_one_translation() {
         let mut history = sample();
-        let id = history.save(&record("Delete me", "消して")).unwrap();
+        let id = history.save(&record("Delete me", "消して"), &[]).unwrap();
         assert!(history.delete(id).unwrap());
         assert!(!history.delete(id).unwrap());
         assert!(history.search("Delete me").unwrap().is_empty());
@@ -468,9 +608,9 @@ mod tests {
     #[test]
     fn an_id_is_not_handed_out_again_after_its_entry_is_deleted() {
         let mut history = History::in_memory(DEFAULT_LIMIT);
-        let first = history.save(&record("first", "一")).unwrap();
+        let first = history.save(&record("first", "一"), &[]).unwrap();
         history.delete(first).unwrap();
-        let second = history.save(&record("second", "二")).unwrap();
+        let second = history.save(&record("second", "二"), &[]).unwrap();
         assert_ne!(first, second);
     }
 
@@ -482,5 +622,151 @@ mod tests {
         assert!(history.search("天気").unwrap().is_empty());
         assert_eq!(history.count().unwrap(), 0);
         assert_eq!(history.indexed(), 0);
+    }
+
+    const MODEL: &str = "plamo-3-translate-2b-Q4_K_M.gguf";
+
+    fn unit<'a>(original: &'a str, translation: &'a str) -> Unit<'a> {
+        Unit {
+            original,
+            translation,
+            lines: "keep:",
+        }
+    }
+
+    fn wanted(original: &str) -> Wanted<'_> {
+        Wanted {
+            original,
+            target_lang: "Japanese",
+            format: "text",
+            model: MODEL,
+            source_lang: Some("English"),
+        }
+    }
+
+    fn recall(history: &History, wanted: &Wanted<'_>) -> Option<String> {
+        history.recall(wanted, |_, _| true).unwrap()
+    }
+
+    fn unit_count(history: &History) -> i64 {
+        history
+            .conn
+            .query_row("SELECT count(*) FROM units", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_unit_is_recalled_only_for_the_same_text_target_format_and_model() {
+        let mut history = History::in_memory(DEFAULT_LIMIT);
+        history
+            .save(
+                &record("Hi.\n\nBye.", "やあ。\n\nでは。"),
+                &[unit("Hi.", "やあ。")],
+            )
+            .unwrap();
+        assert_eq!(recall(&history, &wanted("Hi.")).as_deref(), Some("やあ。"));
+        let others = [
+            wanted("hi."),
+            wanted("Hi. "),
+            Wanted {
+                target_lang: "French",
+                ..wanted("Hi.")
+            },
+            Wanted {
+                format: "markdown",
+                ..wanted("Hi.")
+            },
+            Wanted {
+                model: "another.gguf",
+                ..wanted("Hi.")
+            },
+        ];
+        for other in others {
+            assert_eq!(recall(&history, &other), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn the_newest_usable_unit_is_recalled_with_another_source_language_last() {
+        let mut history = History::in_memory(DEFAULT_LIMIT);
+        let mut save = |source_lang, translation| {
+            let record = Record {
+                source_lang,
+                ..record("Chat", translation)
+            };
+            history.save(&record, &[unit("Chat", translation)]).unwrap();
+        };
+        save(Some("English"), "おしゃべり");
+        save(None, "チャット");
+        save(Some("French"), "猫");
+        let from = |source_lang| Wanted {
+            source_lang,
+            ..wanted("Chat")
+        };
+        assert_eq!(
+            recall(&history, &from(Some("English"))).unwrap(),
+            "チャット"
+        );
+        assert_eq!(recall(&history, &from(Some("French"))).unwrap(), "猫");
+        assert_eq!(recall(&history, &from(Some("German"))).unwrap(), "チャット");
+        assert_eq!(recall(&history, &from(None)).unwrap(), "猫");
+        let short = history.recall(&from(None), |lines, text| lines == "keep:" && text != "猫");
+        assert_eq!(short.unwrap().unwrap(), "チャット");
+    }
+
+    #[test]
+    fn a_unit_goes_with_its_translation() {
+        let mut history = History::in_memory(2);
+        let mut save = |text: &str| {
+            history
+                .save(&record(text, "訳"), &[unit(text, "訳")])
+                .unwrap()
+        };
+        let ids = [save("one"), save("two"), save("three")];
+        assert_eq!(recall(&history, &wanted("one")), None);
+        assert!(recall(&history, &wanted("two")).is_some());
+        history.delete(ids[1]).unwrap();
+        assert_eq!(recall(&history, &wanted("two")), None);
+        assert_eq!(unit_count(&history), 1);
+        history.clear().unwrap();
+        assert_eq!(unit_count(&history), 0);
+    }
+
+    #[test]
+    fn a_unit_translated_again_replaces_the_translation_and_is_recalled_from_then_on() {
+        let mut history = History::in_memory(DEFAULT_LIMIT);
+        let id = history
+            .save(&record("Hello.", "古い訳"), &[unit("Hello.", "古い訳")])
+            .unwrap();
+        let again = unit("Hello.", "新しい訳");
+        assert!(history.replace_unit(id, "新しい訳", &again, MODEL).unwrap());
+        assert_eq!(history.get(id).unwrap().translation, "新しい訳");
+        assert_eq!(sources(&history.search("新しい").unwrap()), ["Hello."]);
+        assert!(history.search("古い訳").unwrap().is_empty());
+        assert_eq!(history.indexed(), 1);
+        assert_eq!(recall(&history, &wanted("Hello.")).unwrap(), "新しい訳");
+
+        history.delete(id).unwrap();
+        assert!(!history.replace_unit(id, "新しい訳", &again, MODEL).unwrap());
+        assert_eq!(unit_count(&history), 0);
+    }
+
+    #[test]
+    fn a_history_from_before_the_memory_keeps_its_translations() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(TRANSLATIONS).unwrap();
+        conn.execute_batch(
+            "INSERT INTO translations
+                 (source_text, translation, target_lang, format, model, created_at)
+             VALUES ('Kept', '残る', 'Japanese', 'text', 'm.gguf', 1);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        let mut history = History::with_connection(conn, DEFAULT_LIMIT).unwrap();
+        assert_eq!(sources(&history.search("残る").unwrap()), ["Kept"]);
+        history
+            .save(&record("New", "新規"), &[unit("New", "新規")])
+            .unwrap();
+        assert!(recall(&history, &wanted("New")).is_some());
     }
 }

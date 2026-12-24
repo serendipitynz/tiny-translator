@@ -471,8 +471,10 @@ fn translate_text(
         &mut model,
         text,
         &format,
-        languages.target,
-        languages.source,
+        languages,
+        // 翻訳メモリ stays the app's: the CLI has nowhere to show which parts came from it, nor a way
+        // to translate one again (doc-1 §15).
+        |_| None,
         |update| {
             match update {
                 document::Update::Append(text) => translation.push_str(text),

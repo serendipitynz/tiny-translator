@@ -5,6 +5,8 @@
     label: string;
     /** The words shown while busy. They share a cell with `label`, so the width never changes. */
     busyLabel?: string;
+    /** What the button acts on, read after its words: for buttons of one label in a list. */
+    context?: string;
     /** doc-8 §6.1's 主操作, 通常 and 破壊的操作 (for what cannot be undone). */
     variant?: "primary" | "normal" | "danger";
     /** Disabled exactly when a reason is given: a disabled control without one is not made (doc-8 §5.4). */
@@ -18,6 +20,7 @@
   let {
     label,
     busyLabel = label,
+    context,
     variant = "normal",
     disabledReason = null,
     busy = false,
@@ -54,6 +57,7 @@
 <button
   type="button"
   class="button {variant}"
+  aria-label={context === undefined ? undefined : `${busy ? busyLabel : label}: ${context}`}
   aria-disabled={disabled ? "true" : undefined}
   aria-describedby={disabled ? reasonId : undefined}
   aria-busy={busy ? "true" : undefined}

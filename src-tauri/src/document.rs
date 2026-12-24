@@ -17,6 +17,7 @@ use std::ops::ControlFlow;
 use crate::engine::CONTEXT_TOKENS;
 use crate::html;
 use crate::json;
+use crate::language::Languages;
 use crate::markdown;
 use crate::repetition::Repetition;
 use crate::strings;
@@ -35,6 +36,10 @@ pub trait Model {
         prompt: &str,
         on_piece: &mut dyn FnMut(&str) -> bool,
     ) -> Result<Completion, String>;
+
+    /// Whether the translation has been stopped. [`Model::complete`] says so itself; this is for
+    /// the 翻訳単位 that never reach it.
+    fn stopped(&self) -> bool;
 }
 
 /// A change to the translation shown on the screen.
@@ -99,6 +104,24 @@ pub enum Lines {
 }
 
 impl Lines {
+    /// The name 翻訳メモリ keeps this by (doc-1 §9): a translation written for one of these can break
+    /// the markup of another.
+    pub fn name(&self) -> String {
+        match self {
+            Lines::Keep(prefix) => format!("keep:{prefix}"),
+            Lines::Join => "join".into(),
+            Lines::Cell => "cell".into(),
+            Lines::Json => "json".into(),
+            Lines::Strings(quote) => format!("strings:{quote}"),
+            Lines::Attribute(quote) => format!("attribute:{quote}"),
+        }
+    }
+
+    /// Whether `translation`, written for the [`Lines`] named `name`, can stand here as it is.
+    pub fn accept(&self, name: &str, translation: &str) -> bool {
+        self.name() == name || reads_the_same_anywhere(translation)
+    }
+
     /// Adds the translated `text` to `out`.
     fn write(&self, out: &mut String, text: &str) {
         for c in text.chars() {
@@ -116,6 +139,59 @@ impl Lines {
             }
         }
     }
+}
+
+/// Whether every [`Lines`] writes `text` as it is.
+fn reads_the_same_anywhere(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '\\' | '|' | '"' | '\'' | '<'))
+}
+
+/// A translation, in the parts it was made in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Translation {
+    pub outcome: Outcome,
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    /// Text of the original that went into the translation as it is.
+    Kept(String),
+    Unit(TranslatedUnit),
+}
+
+/// One 翻訳単位 with its translation, both as the texts write them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranslatedUnit {
+    pub original: String,
+    pub translation: String,
+    /// [`Lines::name`] of the 翻訳単位.
+    pub lines: String,
+    pub made: Made,
+}
+
+/// Where the translation of a 翻訳単位 came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Made {
+    ByModel,
+    /// By the model, but cut short, empty, or left as the original in whole or in part: not worth
+    /// using again.
+    Incomplete,
+    /// By the model for an earlier translation, and taken from 翻訳メモリ (doc-1 §9).
+    Earlier,
+}
+
+/// The whole text of `parts`.
+pub fn whole(parts: &[Part]) -> String {
+    parts
+        .iter()
+        .map(|part| match part {
+            Part::Kept(text) => text.as_str(),
+            Part::Unit(unit) => &unit.translation,
+        })
+        .collect()
 }
 
 /// The format of the original (doc-1 §7.1).
@@ -154,42 +230,106 @@ impl Format {
     }
 }
 
-/// Translates `text`, read as `format`, into `target`, sending the translation to `emit` as it is
-/// generated. Fails before anything is sent when `text` cannot be read as `format`.
+/// Translates `text`, read as `format`, sending the translation to `emit` as it is generated. A
+/// 翻訳単位 that `recall` answers a translation for takes that one instead of the model's. Fails
+/// before anything is sent when `text` cannot be read as `format`.
 pub fn translate(
     model: &mut impl Model,
     text: &str,
     format: &Format,
-    target: &str,
-    source: Option<&str>,
+    languages: Languages<'_>,
+    mut recall: impl FnMut(&Unit<'_>) -> Option<String>,
     emit: impl FnMut(Update<'_>),
-) -> Result<Outcome, String> {
-    let segments = match format {
+) -> Result<Translation, String> {
+    let segments = segments(text, format)?;
+    let mut run = Run::new(model, languages, emit);
+    let mut parts = Vec::new();
+    for segment in &segments {
+        match segment {
+            Segment::Kept(text) => {
+                run.out.raw(text);
+                parts.push(Part::Kept((*text).to_owned()));
+            }
+            Segment::Unit(unit) => {
+                let translated = if run.model.stopped() {
+                    None
+                } else if let Some(earlier) = recall(unit) {
+                    Some(run.earlier(unit, &earlier))
+                } else {
+                    run.whole_unit(unit)?
+                };
+                let Some(translated) = translated else {
+                    return Ok(Translation {
+                        outcome: Outcome::Stopped,
+                        parts,
+                    });
+                };
+                parts.push(Part::Unit(translated));
+            }
+        }
+    }
+    let outcome = if run.model.stopped() {
+        Outcome::Stopped
+    } else {
+        Outcome::Done
+    };
+    Ok(Translation { outcome, parts })
+}
+
+/// Translates the `nth` 翻訳単位 of `text` alone, `parts` being the translation it is in: the
+/// prompt carries the 翻訳単位 before it as that one has it. `None` when it was stopped.
+pub fn retranslate(
+    model: &mut impl Model,
+    text: &str,
+    format: &Format,
+    languages: Languages<'_>,
+    parts: &[Part],
+    nth: usize,
+) -> Result<Option<TranslatedUnit>, String> {
+    let segments = segments(text, format)?;
+    let units: Vec<&Unit> = segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Unit(unit) => Some(unit),
+            Segment::Kept(_) => None,
+        })
+        .collect();
+    let unit = units.get(nth).ok_or("there is no such part of the text")?;
+    let mut run = Run::new(model, languages, |_: Update<'_>| {});
+    if let Some(before) = nth.checked_sub(1) {
+        let translated = parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Unit(unit) => Some(unit),
+                Part::Kept(_) => None,
+            })
+            .nth(before);
+        run.history = translated
+            .filter(|translated| translated.made != Made::Incomplete)
+            .and_then(|translated| history_of(units[before], &translated.translation));
+    }
+    run.whole_unit(unit)
+}
+
+/// The history a 翻訳単位 leaves for the next prompt when only its translation as written is known.
+/// `None` when what the engine read and wrote was not that text itself: with tags or escapes in it,
+/// the next translation would take them up.
+fn history_of(unit: &Unit, translation: &str) -> Option<(String, String)> {
+    let as_read = unit.tags.is_none() && unit.text == unit.original;
+    let as_written =
+        unit.lines == Lines::Keep(String::new()) || reads_the_same_anywhere(translation);
+    (as_read && as_written).then(|| (unit.original.to_owned(), translation.to_owned()))
+}
+
+fn segments<'a>(text: &'a str, format: &Format) -> Result<Vec<Segment<'a>>, String> {
+    Ok(match format {
         Format::Text => text_segments(text),
         Format::Markdown => markdown::segments(text),
         Format::Json { untranslated_keys } => json::segments(text, untranslated_keys, false)?,
         Format::Arb { untranslated_keys } => json::segments(text, untranslated_keys, true)?,
         Format::Strings { untranslated_keys } => strings::segments(text, untranslated_keys)?,
         Format::Html => html::segments(text),
-    };
-    let mut run = Run {
-        model,
-        target,
-        source,
-        out: Output::new(emit),
-        history: None,
-    };
-    for segment in &segments {
-        match segment {
-            Segment::Kept(text) => run.out.raw(text),
-            Segment::Unit(unit) => {
-                if run.unit(unit)? == Outcome::Stopped {
-                    return Ok(Outcome::Stopped);
-                }
-            }
-        }
-    }
-    Ok(Outcome::Done)
+    })
 }
 
 /// プレーンテキストの翻訳単位 (doc-1 §7.1): its paragraphs, with the whitespace around them kept.
@@ -216,9 +356,55 @@ struct Run<'a, M, F> {
     out: Output<F>,
     /// The piece translated last and its translation, for the next piece's prompt.
     history: Option<(String, String)>,
+    /// Whether the translation of the current 翻訳単位 is all the model's ([`Made::Incomplete`]).
+    complete: bool,
 }
 
-impl<M: Model, F: FnMut(Update<'_>)> Run<'_, M, F> {
+impl<'a, M: Model, F: FnMut(Update<'_>)> Run<'a, M, F> {
+    fn new(model: &'a mut M, languages: Languages<'a>, emit: F) -> Self {
+        Run {
+            model,
+            target: languages.target,
+            source: languages.source,
+            out: Output::new(emit),
+            history: None,
+            complete: true,
+        }
+    }
+
+    /// Translates one 翻訳単位 with the model; `None` when it was stopped.
+    fn whole_unit(&mut self, unit: &Unit) -> Result<Option<TranslatedUnit>, String> {
+        let start = self.out.text.len();
+        self.complete = true;
+        if self.unit(unit)? == Outcome::Stopped {
+            return Ok(None);
+        }
+        let translation = self.out.text[start..].to_owned();
+        let made = if self.complete && !translation.is_empty() {
+            Made::ByModel
+        } else {
+            Made::Incomplete
+        };
+        Ok(Some(TranslatedUnit {
+            original: unit.original.to_owned(),
+            translation,
+            lines: unit.lines.name(),
+            made,
+        }))
+    }
+
+    /// Puts the `translation` an earlier translation made of `unit` in its place.
+    fn earlier(&mut self, unit: &Unit, translation: &str) -> TranslatedUnit {
+        self.out.raw(translation);
+        self.history = history_of(unit, translation);
+        TranslatedUnit {
+            original: unit.original.to_owned(),
+            translation: translation.to_owned(),
+            lines: unit.lines.name(),
+            made: Made::Earlier,
+        }
+    }
+
     /// Translates one 翻訳単位. One with tags goes in one prompt with them; when its translation
     /// does not keep them, or it is too long for a prompt or repeats itself, it is translated again
     /// with only the tags whose originals must survive (code, URLs), and then without tags, as one
@@ -234,7 +420,10 @@ impl<M: Model, F: FnMut(Update<'_>)> Run<'_, M, F> {
             for value in &unit.attributes {
                 match self.aside(value)? {
                     ControlFlow::Break(()) => return Ok(Outcome::Stopped),
-                    ControlFlow::Continue(translation) => values.push(translation),
+                    ControlFlow::Continue(translation) => {
+                        self.complete &= translation.is_some();
+                        values.push(translation);
+                    }
                 }
             }
             retagged = html::retag(unit.original, &values);
@@ -260,6 +449,7 @@ impl<M: Model, F: FnMut(Update<'_>)> Run<'_, M, F> {
         if outcome == Outcome::Done && !tags.keeps_originals(&self.out.text[start..]) {
             self.out.replace_since(mark, unit.original);
             self.history = None;
+            self.complete = false;
         }
         Ok(outcome)
     }
@@ -401,12 +591,14 @@ impl<M: Model, F: FnMut(Update<'_>)> Run<'_, M, F> {
                     self.out.end_translation();
                     // A translation cut short would lead the next one astray.
                     self.history = None;
+                    self.complete = false;
                 }
                 Ok(Outcome::Done)
             }
             (Completion::Done | Completion::Cut, _) => {
                 self.out.end_translation();
                 let translation = generated.trim();
+                self.complete &= !translation.is_empty();
                 self.history =
                     (!translation.is_empty()).then(|| (text.to_owned(), translation.to_owned()));
                 Ok(Outcome::Done)
@@ -590,6 +782,9 @@ fn is_set_close(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use super::*;
 
     /// What the stand-in engine answers for one input.
@@ -607,6 +802,7 @@ mod tests {
         reply: Box<dyn FnMut(&str) -> Reply>,
         prompts: Vec<String>,
         counted: Vec<String>,
+        stopped: Rc<Cell<bool>>,
     }
 
     impl Fake {
@@ -615,6 +811,7 @@ mod tests {
                 reply: Box::new(reply),
                 prompts: Vec::new(),
                 counted: Vec::new(),
+                stopped: Rc::default(),
             }
         }
 
@@ -671,7 +868,16 @@ mod tests {
                 Reply::Error => Err("the engine failed".into()),
             }
         }
+
+        fn stopped(&self) -> bool {
+            self.stopped.get()
+        }
     }
+
+    const LANGUAGES: Languages<'_> = Languages {
+        target: "ja",
+        source: Some("en"),
+    };
 
     /// Translates `text` from English into Japanese, and answers the outcome, the translation
     /// the screen ends up showing, and every update sent.
@@ -686,12 +892,12 @@ mod tests {
     ) -> (Result<Outcome, String>, String, Vec<String>) {
         let mut shown = String::new();
         let mut updates = Vec::new();
-        let outcome = translate(
+        let translation = translate(
             fake,
             text,
             &format,
-            "ja",
-            Some("en"),
+            LANGUAGES,
+            |_| None,
             |update| match update {
                 Update::Append(piece) => {
                     shown.push_str(piece);
@@ -703,7 +909,16 @@ mod tests {
                 }
             },
         );
-        (outcome, shown, updates)
+        if let Ok(translation) = &translation
+            && translation.outcome == Outcome::Done
+        {
+            assert_eq!(whole(&translation.parts), shown);
+        }
+        (
+            translation.map(|translation| translation.outcome),
+            shown,
+            updates,
+        )
     }
 
     /// Translates by wrapping each input in brackets.
@@ -733,6 +948,141 @@ mod tests {
                 translate::prompt("Three.", "ja", Some("en"), Some(("Two.", "[Two.]"))),
             ]
         );
+    }
+
+    fn units(parts: &[Part]) -> Vec<&TranslatedUnit> {
+        parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Unit(unit) => Some(unit),
+                Part::Kept(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_earlier_translation_takes_the_place_of_the_models_and_leads_the_next() {
+        let mut fake = Fake::new(bracket);
+        let mut shown = String::new();
+        let translation = translate(
+            &mut fake,
+            "One.\n\nTwo.\n\nThree.",
+            &Format::Text,
+            LANGUAGES,
+            |unit| (unit.original == "Two.").then(|| "二。".into()),
+            |update| match update {
+                Update::Append(piece) => shown.push_str(piece),
+                Update::Replace(whole) => shown = whole.to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(shown, "[One.]\n\n二。\n\n[Three.]");
+        assert_eq!(whole(&translation.parts), shown);
+        assert_eq!(
+            fake.prompts,
+            [
+                translate::prompt("One.", "ja", Some("en"), None),
+                translate::prompt("Three.", "ja", Some("en"), Some(("Two.", "二。"))),
+            ]
+        );
+        let made: Vec<Made> = units(&translation.parts).iter().map(|u| u.made).collect();
+        assert_eq!(made, [Made::ByModel, Made::Earlier, Made::ByModel]);
+    }
+
+    #[test]
+    fn one_part_is_translated_again_after_the_part_before_it() {
+        let mut fake = Fake::new(bracket);
+        let text = "One.\n\nTwo.";
+        let translate_all = |fake: &mut Fake| {
+            let earlier = |unit: &Unit<'_>| Some(format!("以前の{}", unit.original));
+            translate(fake, text, &Format::Text, LANGUAGES, earlier, |_| {}).unwrap()
+        };
+        let parts = translate_all(&mut fake).parts;
+        assert!(fake.prompts.is_empty());
+        let mut again =
+            |nth| retranslate(&mut fake, text, &Format::Text, LANGUAGES, &parts, nth).unwrap();
+        let unit = again(1).unwrap();
+        assert_eq!((&*unit.translation, unit.made), ("[Two.]", Made::ByModel));
+        assert_eq!(again(0).unwrap().translation, "[One.]");
+        assert!(retranslate(&mut fake, text, &Format::Text, LANGUAGES, &parts, 2).is_err());
+        assert_eq!(
+            fake.prompts,
+            [
+                translate::prompt("Two.", "ja", Some("en"), Some(("One.", "以前のOne."))),
+                translate::prompt("One.", "ja", Some("en"), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_translation_cut_short_or_left_as_the_original_is_incomplete() {
+        let made = |fake: &mut Fake, text: &str, format: Format| {
+            let translation = translate(fake, text, &format, LANGUAGES, |_| None, |_| {}).unwrap();
+            units(&translation.parts)[0].made
+        };
+        let mut looping = Fake::new(|_| Reply::Loop("訳".into(), "同じ文。".into()));
+        assert_eq!(made(&mut looping, "One.", Format::Text), Made::Incomplete);
+        let mut empty = Fake::new(|_| Reply::Text(String::new()));
+        assert_eq!(made(&mut empty, "One.", Format::Text), Made::Incomplete);
+        // The code is lost from every attempt, so the original stays.
+        let mut careless = Fake::new(|_| Reply::Text("訳文".into()));
+        assert_eq!(
+            made(&mut careless, "Run `make` now.", Format::Markdown),
+            Made::Incomplete
+        );
+        let mut good = Fake::new(bracket);
+        assert_eq!(
+            made(&mut good, "Run `make` now.", Format::Markdown),
+            Made::ByModel
+        );
+    }
+
+    #[test]
+    fn a_translation_with_an_empty_piece_is_incomplete() {
+        // Too long for one prompt, so it goes in pieces, the last of which comes back empty.
+        let text = sentences(60).join(" ");
+        let mut fake = Fake::new(|input| {
+            Reply::Text(if input.contains("0059") {
+                String::new()
+            } else {
+                "訳文。".into()
+            })
+        });
+        let translation =
+            translate(&mut fake, &text, &Format::Text, LANGUAGES, |_| None, |_| {}).unwrap();
+        assert!(fake.prompts.len() > 1);
+        let unit = units(&translation.parts)[0];
+        assert!(unit.translation.starts_with("訳文。"));
+        assert_eq!(unit.made, Made::Incomplete);
+    }
+
+    #[test]
+    fn a_stop_reaches_a_translation_that_never_asks_the_model() {
+        for (text, translated) in [("One.\n\nTwo.", 1), ("One.", 1)] {
+            let mut fake = Fake::new(bracket);
+            let stopped = Rc::clone(&fake.stopped);
+            let mut recalled = 0;
+            let recall = |_: &Unit<'_>| {
+                recalled += 1;
+                stopped.set(true);
+                Some("以前の訳".into())
+            };
+            let translation =
+                translate(&mut fake, text, &Format::Text, LANGUAGES, recall, |_| {}).unwrap();
+            assert_eq!(translation.outcome, Outcome::Stopped, "{text}");
+            assert_eq!(recalled, translated, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_translation_moves_between_kinds_of_line_only_when_all_write_it_the_same() {
+        let paragraph = Lines::Keep(String::new()).name();
+        assert!(Lines::Cell.accept(&paragraph, "概要"));
+        for text in ["a | b", "一行目\n二行目", "\\d", "\"q\"", "it's", "a < b"] {
+            assert!(!Lines::Cell.accept(&paragraph, text), "{text}");
+            assert!(Lines::Keep(String::new()).accept(&paragraph, text));
+        }
+        assert_ne!(Lines::Strings('"').name(), Lines::Strings('\'').name());
     }
 
     #[test]
