@@ -799,8 +799,11 @@ fn process_is(pid: u32, program: &Path) -> bool {
 fn process_is(pid: u32, program: &Path) -> bool {
     // The full path, not the image name tasklist reports: any other llama-server.exe has the same
     // name. Windows paths are case-insensitive, and either side may carry the `\\?\` prefix.
+    // Resolved because Windows names a process by where its file really is, while `program` is the
+    // path it was started by: the two differ when a junction leads to the install folder.
     let normalize = |path: &Path| {
-        let path = path.to_string_lossy();
+        let resolved = path.canonicalize();
+        let path = resolved.as_deref().unwrap_or(path).to_string_lossy();
         path.strip_prefix(r"\\?\").unwrap_or(&path).to_lowercase()
     };
     image_path(pid).is_some_and(|image| normalize(&image) == normalize(program))
@@ -1613,6 +1616,49 @@ mod windows_tests {
             "the leftover was not killed"
         );
         assert!(!pid_file.exists());
+    }
+
+    #[test]
+    fn a_leftover_started_through_a_junction_is_ended() {
+        let dir =
+            std::env::temp_dir().join(format!("tiny-translator-junction-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (real, link) = (dir.join("real"), dir.join("link"));
+        fs::create_dir_all(&real).unwrap();
+        let system32 = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32");
+        fs::copy(system32.join("PING.EXE"), real.join("PING.EXE")).unwrap();
+        // A junction rather than a symbolic link, which needs a privilege to make.
+        let made = Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([&link, &real])
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        let program = link.join("PING.EXE");
+        let mut leftover = Command::new(&program)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid_file = dir.join("engine.pid");
+        fs::write(&pid_file, leftover.id().to_string()).unwrap();
+        kill_leftover(&pid_file, &program);
+        // Windows may still be ending the process when taskkill returns.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let ended = loop {
+            let exited = leftover.try_wait().unwrap().is_some();
+            if exited || Instant::now() >= deadline {
+                break exited;
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        let _ = leftover.kill();
+        leftover.wait().unwrap();
+        fs::remove_dir(&link).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(ended, "the leftover was not killed");
     }
 }
 
