@@ -1,10 +1,10 @@
 ---
 id: TASK-34
 title: コマンドラインから翻訳する CLI を作る
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-11-10T09:59:00Z'
-updated_date: '2026-12-23T23:19:28Z'
+updated_date: '2026-12-24T00:08:57Z'
 labels: []
 dependencies: []
 documentation:
@@ -62,4 +62,9 @@ ordinal: 34000
 - Windows での動作 (TASK-49)。
 - Developer ID で署名した配布物の CLI。リリースのワークフローに検査を足したが、動くのは次のタグのとき。
 - アプリの画面での翻訳と CLI の同時実行 (2 つの CLI の同時実行で代えた)。
+
+## レビューの後
+- 出力先が原文のファイルと同じときなどに、書き込みに失敗すると元のファイルを失うことがあったので、一時ファイルに書いてから置き換えるようにした。
+- 残った翻訳エンジンを片付けるテストが Windows だけで動く場所にあり、macOS で一度も実行されていなかったので、両方の OS で動くようにした。
+- PR#45 の時点で cargo test は 286 件が通った。
 <!-- SECTION:NOTES:END -->
