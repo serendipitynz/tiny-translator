@@ -25,7 +25,7 @@
     onpick: (entry: HistoryEntry) => void;
     onclose: () => void;
     /** Tells the result of an operation done here (snz-design doc-9 §6.5). */
-    notify: (words: string) => void;
+    notify: (words: Told) => void;
   }
 
   let { onpick, onclose, notify }: Props = $props();
@@ -124,7 +124,7 @@
       total -= 1;
     }
     failure = null;
-    notify(t().history.deleted);
+    notify(() => t().history.deleted);
     // doc-9 §5.1: when the focus went with the removed row, it moves to the nearest delete button left
     // — the row that took its place, else the one above, else the search — so deleting several in a
     // row stays one key per row. Focus that is elsewhere by now (the clear-all confirmation opened
@@ -160,7 +160,7 @@
     entries = [];
     total = 0;
     failure = null;
-    notify(t().history.cleared);
+    notify(() => t().history.cleared);
   }
 
   function cancelClear() {

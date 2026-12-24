@@ -358,7 +358,7 @@
     const stopSettings = onOpenSettings(openSettings);
     // doc-1 §8.5: the settings window saves through Rust, which tells every window what is in effect.
     const stopSettingsChanges = onSettingsChanged((changed) => (settings = changed));
-    const stopSaves = onSettingsSaved(() => toast.show(t().main.settingsSaved));
+    const stopSaves = onSettingsSaved(() => toast.show(() => t().main.settingsSaved));
     // The settings window can fetch a model too.
     const stopSettingsClosed = onSettingsClosed(() => void checkModels());
     const stopAppearance = followAppearance();
@@ -495,7 +495,7 @@
       );
       return;
     }
-    toast.show(what === "source" ? t().main.sourceCopied : t().main.translationCopied);
+    toast.show(() => (what === "source" ? t().main.sourceCopied : t().main.translationCopied));
   }
 
   const copySource = () => copy(source, "source");

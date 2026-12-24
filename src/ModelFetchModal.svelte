@@ -26,7 +26,7 @@
     onfetched: () => void;
     onclose: () => void;
     /** Tells the result of an operation done here (snz-design doc-9 §6.5). */
-    notify: (words: string) => void;
+    notify: (words: Told) => void;
     /**
      * Told whether a fetch is running, for a caller that would otherwise go away from under it. Called as
      * the fetch starts and ends, before onfetched, so the caller already knows when it removes the modal.
@@ -103,7 +103,7 @@
       await reload();
       return;
     }
-    notify(t().model.done(model.size));
+    notify(() => t().model.done(model.size));
     onfetched();
   }
 

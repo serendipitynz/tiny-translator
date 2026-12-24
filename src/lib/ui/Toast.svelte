@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { t } from "../display-language.svelte";
+  import { type Told, t } from "../display-language.svelte";
   import Icon from "../icons/Icon.svelte";
   import { announce } from "./announce";
   import IconButton from "./IconButton.svelte";
@@ -8,7 +8,7 @@
 
   // snz-design doc-9 §6.5. One toast at a time: a newer one replaces the one still up, so pressing
   // copy twice does not stack two toasts saying the same thing.
-  let toast = $state<{ id: number; body: string; leaving: boolean } | null>(null);
+  let toast = $state<{ id: number; body: Told; leaving: boolean } | null>(null);
   let count = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let remaining = 0;
@@ -34,8 +34,9 @@
    * button, which then still returns it to where it was before the first toast (doc-9 §6.5) —
    * otherwise the focus would vanish with the removed button.
    */
-  export async function show(body: string) {
+  export async function show(body: Told) {
     stopTimer();
+    const words = body();
     const keepFocus = focused && toast !== null && !toast.leaving;
     hovered = false;
     if (!keepFocus) {
@@ -44,8 +45,8 @@
     }
     handingOver = keepFocus;
     toast = { id: ++count, body, leaving: false };
-    remaining = toastDuration(body, tokenMs("--snz-motion-toast-min", 1800), tokenMs("--snz-motion-toast-max", 6000));
-    announce(body);
+    remaining = toastDuration(words, tokenMs("--snz-motion-toast-min", 1800), tokenMs("--snz-motion-toast-max", 6000));
+    announce(words);
     if (!keepFocus) {
       run();
       return;
@@ -153,7 +154,7 @@
         {onfocusout}
       >
         <span class="figure"><Icon name="circle-check" /></span>
-        <p id={bodyId} class="body">{toast.body}</p>
+        <p id={bodyId} class="body">{toast.body()}</p>
         <span class="close"><IconButton icon="x" label={t().dismissToast} onpress={close} /></span>
       </div>
     {/key}
